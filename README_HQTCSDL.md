@@ -31,9 +31,9 @@ File chính: [`database.sql`](database.sql) (Charset `utf8mb4_unicode_ci`, Engin
 ### 3.1. Tầng HQTCSDL (MariaDB 10.4+ / MySQL 8.0+)
 | Role MySQL | Tài khoản DB | Mật khẩu DB | Quyền hạn chính (`GRANT`) |
 | :--- | :--- | :--- | :--- |
-| `role_admin` | `db_admin@localhost` | `Admin@123` | `ALL PRIVILEGES ON testdb.*` |
-| `role_teacher` | `db_teacher@localhost` | `Teacher@123` | `SELECT` trên `students`, `classes`, `subjects`, `teachers`, `teaching_assignments`, các View; `SELECT/INSERT/UPDATE` trên `grades`; `EXECUTE` các SP/FN được phép. **Bị chặn `DELETE` trên `students`, `subjects`, `grades`, `users`, `audit_logs`**. |
-| `role_student` | `db_student@localhost` | `Student@123` | **Chỉ `SELECT`** trên `v_student_overview`, `v_grade_details`, `v_subject_statistics` và `EXECUTE` trên `sp_get_student_transcript`, `fn_score_to_letter`, `fn_calc_student_gpa`. **Bị chặn đọc trực tiếp `users`, `audit_logs` và chặn mọi lệnh `INSERT/UPDATE/DELETE`**. |
+| `role_admin` | `db_admin@localhost` | `Admin@123` | `ALL PRIVILEGES ON studyhub_hqtcsdl.*` |
+| `role_teacher` | `db_teacher@localhost` | `Teacher@123` | `SELECT` trên `students`, `classes`, `subjects`, `teachers`, `teaching_assignments`, các View; `SELECT/INSERT/UPDATE` trên `grades`; `EXECUTE` các SP/FN được phép (có kiểm tra phân công theo học kỳ). **Bị chặn `DELETE` trên `students`, `subjects`, `grades`, `users`, `audit_logs`**. |
+| `role_student` | `db_student@localhost` | `Student@123` | **Chỉ `EXECUTE`** trên `sp_get_student_transcript` (Row-Level Security: chỉ trả về điểm & hồ sơ của chính SV đang đăng nhập), `fn_score_to_letter`, `fn_calc_student_gpa` và `SELECT` trên `v_subject_statistics` (công khai). **Bị chặn `SELECT` trên `v_grade_details`, `v_student_overview`, `users`, `audit_logs`, `students`, `grades` và chặn mọi `INSERT/UPDATE/DELETE`**. |
 
 ### 3.2. Tài khoản đăng nhập ứng dụng (Seed Data)
 | Vai trò | Email | Mật khẩu | DB User tự động kết nối |
@@ -63,5 +63,6 @@ File chính: [`database.sql`](database.sql) (Charset `utf8mb4_unicode_ci`, Engin
    D:\Xampp\mysql\bin\mysql.exe -u root < database.sql
    ```
 3. (Tuỳ chọn) Chạy script kiểm thử 25 đối tượng tại `sql/test_dbms.sql`.
-4. Truy cập ứng dụng web qua `http://localhost/student-management-system/public/` và đăng nhập thử bằng cả 3 tài khoản (Admin, Giảng viên, Sinh viên) để kiểm chứng:
-   - Mục **Báo cáo & HQTCSDL** (`?controller=report&action=index`) có sẵn giao diện chạy trực tiếp các **View, SP, Function, Transaction** và nút **Kiểm thử phân quyền MySQL** chứng minh `db_student` / `db_teacher` bị HQTCSDL từ chối lệnh trái phép.
+4. Truy cập ứng dụng web qua `http://localhost/studyhub-hqtcsdl/public/` và đăng nhập thử bằng cả 3 tài khoản (Admin, Giảng viên, Sinh viên) để kiểm chứng:
+   - Kết nối CSDL trong `DbConnection.php` dùng **nghiêm ngặt** đúng tài khoản role (`db_admin`, `db_teacher`, `db_student`), **không fallback về `root`**.
+   - Mục **Báo cáo & HQTCSDL** (`?controller=report&action=index`) có sẵn giao diện chạy trực tiếp các **View, SP, Function, 5 Transaction** (gồm cả form TV5 *Đăng ký SV kèm tài khoản*) và nút **Kiểm thử phân quyền MySQL** chứng minh `db_student` / `db_teacher` bị HQTCSDL từ chối lệnh trái phép.

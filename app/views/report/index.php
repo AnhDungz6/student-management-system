@@ -344,6 +344,50 @@
                             </form>
                         </div>
                     </div>
+
+                    <!-- TV5: Register Student With Account (Admin only) -->
+                    <div class="col-12">
+                        <div class="border rounded-3 p-3">
+                            <h6 class="fw-bold mb-1">TV5: Đăng ký sinh viên kèm tài khoản đăng nhập (<code>sp_tx_register_student_with_account</code>)</h6>
+                            <p class="small text-muted mb-2">Tạo đồng bộ <code>users</code> + <code>students</code> + tăng sĩ số lớp + ghi <code>audit_logs</code> trong 1 Transaction; trùng email/mã SV hoặc lớp đầy sẽ <strong>ROLLBACK</strong> toàn bộ.</p>
+                            <form method="POST" action="?controller=report&action=registerStudent" class="row g-2">
+                                <div class="col-md-2">
+                                    <input type="text" name="student_code" class="form-control form-control-sm" placeholder="Mã SV (VD: SV006)" required>
+                                </div>
+                                <div class="col-md-3">
+                                    <input type="text" name="full_name" class="form-control form-control-sm" placeholder="Họ và tên" required>
+                                </div>
+                                <div class="col-md-3">
+                                    <input type="email" name="email" class="form-control form-control-sm" placeholder="Email đăng nhập" required>
+                                </div>
+                                <div class="col-md-2">
+                                    <input type="password" name="password" class="form-control form-control-sm" placeholder="Mật khẩu" value="student123" required>
+                                </div>
+                                <div class="col-md-2">
+                                    <select name="class_id" class="form-select form-select-sm" required>
+                                        <?php foreach ($classes as $c): ?>
+                                            <option value="<?= (int)$c['id'] ?>"><?= htmlspecialchars($c['class_code']) ?> (<?= (int)$c['current_students'] ?>/<?= (int)$c['max_students'] ?>)</option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <input type="text" name="phone" class="form-control form-control-sm" placeholder="Số điện thoại">
+                                </div>
+                                <div class="col-md-2">
+                                    <input type="date" name="date_of_birth" class="form-control form-control-sm">
+                                </div>
+                                <div class="col-md-2">
+                                    <select name="gender" class="form-select form-select-sm">
+                                        <option value="Nam">Nam</option>
+                                        <option value="Nữ">Nữ</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-person-plus-fill me-1"></i>Chạy Transaction tạo SV + Tài khoản</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
                     <?php endif; ?>
                 </div>
             </div>

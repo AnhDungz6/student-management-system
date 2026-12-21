@@ -49,8 +49,9 @@ class ReportController
 
         $userId       = (int)($_SESSION['user_id'] ?? 0);
         $activeDbUser = $reportService->getActiveDbUser();
-        $studentInfo  = $reportService->getStudentOverviewByUserId($userId);
-        $transcript   = $gradeService->getStudentTranscript($userId);
+        $portalData   = $gradeService->getStudentPortalData($userId);
+        $studentInfo  = $portalData['profile'];
+        $transcript   = $portalData['transcript'];
 
         $flashError = $_SESSION['flash_error'] ?? null;
         $rbacResult = $_SESSION['rbac_result'] ?? null;
@@ -101,7 +102,7 @@ class ReportController
         exit;
     }
 
-    // [TV3 - Transaction] Nhap diem hang loat
+    // [TV3 - Transaction] Nhap diem hang loat (kiem tra phan cong GV theo hoc ky)
     public function batchImportGrades()
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -109,7 +110,14 @@ class ReportController
             $semester  = trim($_POST['semester'] ?? '2025-1');
             $payload   = trim($_POST['payload'] ?? '');
             try {
-                (new GradeService())->batchImportGrades($subjectId, $semester, $payload, $_SESSION['user_email'] ?? 'admin');
+                (new GradeService())->batchImportGrades(
+                    $subjectId,
+                    $semester,
+                    $payload,
+                    $_SESSION['user_email'] ?? 'admin',
+                    $_SESSION['user_role'] ?? 'admin',
+                    $_SESSION['teacher_id'] ?? null
+                );
                 $_SESSION['flash_success'] = 'Nhập điểm hàng loạt thành công (Transaction COMMIT)!';
             } catch (PDOException $e) {
                 $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());

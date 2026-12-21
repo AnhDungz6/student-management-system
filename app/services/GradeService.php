@@ -221,18 +221,20 @@ class GradeService
         }
     }
 
-    // [TV3 - Transaction] Nhap diem hang loat qua sp_tx_batch_import_grades
-    public function batchImportGrades($subjectId, $semester, $payload, $changedBy)
+    // [TV3 - Transaction] Nhap diem hang loat qua sp_tx_batch_import_grades (kiem tra phan cong GV theo hoc ky)
+    public function batchImportGrades($subjectId, $semester, $payload, $changedBy, $actorRole = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("CALL sp_tx_batch_import_grades(:subid, :sem, :payload, :by)");
+        $stmt = $this->conn->prepare("CALL sp_tx_batch_import_grades(:subid, :sem, :payload, :by, :role, :tid)");
         $stmt->execute([
             ':subid'   => (int)$subjectId,
             ':sem'     => $semester ?: '2025-1',
             ':payload' => trim($payload),
             ':by'      => $changedBy,
+            ':role'    => $actorRole,
+            ':tid'     => $teacherId ? (int)$teacherId : null,
         ]);
         $stmt->closeCursor();
     }
@@ -251,16 +253,26 @@ class GradeService
         $stmt->closeCursor();
     }
 
-    // [TV5 - SP] Bang diem ca nhan cua sinh vien dang dang nhap (Row-level security)
-    public function getStudentTranscript($userId)
+    // [TV5 - SP] Bang diem & ho so ca nhan cua dung sinh vien dang dang nhap (Row-level security)
+    public function getStudentPortalData($userId)
     {
+        $result = ['transcript' => [], 'profile' => null];
         if ($this->conn === null) {
-            return [];
+            return $result;
         }
         $stmt = $this->conn->prepare("CALL sp_get_student_transcript(:uid)");
         $stmt->execute([':uid' => (int)$userId]);
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $result['transcript'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($stmt->nextRowset()) {
+            $profile = $stmt->fetch(PDO::FETCH_ASSOC);
+            $result['profile'] = $profile ?: null;
+        }
         $stmt->closeCursor();
-        return $rows;
+        return $result;
+    }
+
+    public function getStudentTranscript($userId)
+    {
+        return $this->getStudentPortalData($userId)['transcript'];
     }
 }

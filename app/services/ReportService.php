@@ -125,10 +125,12 @@ class ReportService
         }
 
         $probes = [
-            'read_users'    => "SELECT id, email, role FROM users LIMIT 1",
-            'delete_grades' => "DELETE FROM grades WHERE id = -99999",
-            'delete_student'=> "DELETE FROM students WHERE id = -99999",
-            'read_audit'    => "SELECT id, action FROM audit_logs LIMIT 1",
+            'read_users'        => "SELECT id, email, role FROM users LIMIT 1",
+            'read_audit'        => "SELECT id, action FROM audit_logs LIMIT 1",
+            'read_all_grades'   => "SELECT student_code, subject_code, score FROM v_grade_details LIMIT 5",
+            'read_all_students' => "SELECT student_code, full_name, gpa FROM v_student_overview LIMIT 5",
+            'delete_grades'     => "DELETE FROM grades WHERE id = -99999",
+            'delete_student'    => "DELETE FROM students WHERE id = -99999",
         ];
 
         $sql = $probes[$probeType] ?? $probes['read_users'];

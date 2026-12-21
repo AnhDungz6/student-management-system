@@ -14,12 +14,12 @@
 --   4. Mô hình phân quyền RBAC ở tầng CSDL (CREATE ROLE, CREATE USER, GRANT)
 -- ============================================================================
 
-DROP DATABASE IF EXISTS testdb;
-CREATE DATABASE testdb
+DROP DATABASE IF EXISTS studyhub_hqtcsdl;
+CREATE DATABASE studyhub_hqtcsdl
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 
-USE testdb;
+USE studyhub_hqtcsdl;
 
 -- ============================================================================
 -- PHẦN 1: THIẾT KẾ 8 BẢNG CƠ SỞ DỮ LIỆU
@@ -295,12 +295,13 @@ BEGIN
     RETURN ROUND(v_weighted_sum / v_total_credits, 2);
 END$$
 
--- [TV5 - Function 5] Kiểm tra giảng viên có quyền nhập/sửa điểm cho môn học & lớp học không
+-- [TV5 - Function 5] Kiểm tra giảng viên có quyền nhập/sửa điểm cho môn học, lớp & học kỳ không
 DROP FUNCTION IF EXISTS fn_check_teacher_permission$$
 CREATE FUNCTION fn_check_teacher_permission(
     p_teacher_id INT,
     p_subject_id INT,
-    p_class_id   INT
+    p_class_id   INT,
+    p_semester   VARCHAR(20)
 )
 RETURNS TINYINT
 READS SQL DATA
@@ -310,7 +311,8 @@ BEGIN
     FROM teaching_assignments
     WHERE teacher_id = p_teacher_id
       AND subject_id = p_subject_id
-      AND class_id = p_class_id;
+      AND class_id = p_class_id
+      AND (p_semester IS NULL OR TRIM(p_semester) = '' OR semester = p_semester);
 
     RETURN IF(v_cnt > 0, 1, 0);
 END$$
@@ -521,9 +523,9 @@ BEGIN
 
     IF p_actor_role = 'teacher' THEN
         IF p_teacher_id IS NULL OR v_class_id IS NULL
-           OR fn_check_teacher_permission(p_teacher_id, p_subject_id, v_class_id) = 0 THEN
+           OR fn_check_teacher_permission(p_teacher_id, p_subject_id, v_class_id, p_semester) = 0 THEN
             SIGNAL SQLSTATE '45000'
-                SET MESSAGE_TEXT = 'Giảng viên không được phân công giảng dạy môn học cho lớp của sinh viên này!';
+                SET MESSAGE_TEXT = 'Giảng viên không được phân công giảng dạy môn học cho lớp của sinh viên này trong học kỳ!';
         END IF;
     ELSEIF p_actor_role <> 'admin' THEN
         SIGNAL SQLSTATE '45000'
@@ -577,17 +579,25 @@ BEGIN
     ORDER BY c.class_code ASC;
 END$$
 
--- [TV5 - Procedure 5] Lấy bảng điểm cá nhân của đúng sinh viên đang đăng nhập (Row-Level Security)
+-- [TV5 - Procedure 5] Lấy bảng điểm & hồ sơ cá nhân của đúng sinh viên đang đăng nhập (Row-Level Security)
 DROP PROCEDURE IF EXISTS sp_get_student_transcript$$
 CREATE PROCEDURE sp_get_student_transcript(
     IN p_user_id INT
 )
 SQL SECURITY DEFINER
 BEGIN
+    -- Result Set 1: Bảng điểm cá nhân của đúng sinh viên đang đăng nhập
     SELECT *
     FROM v_grade_details
     WHERE student_user_id = p_user_id
     ORDER BY semester DESC, subject_code ASC;
+
+    -- Result Set 2: Hồ sơ tổng quan (GPA, tín chỉ) của đúng sinh viên đó
+    SELECT id, user_id, student_code, full_name, email, phone,
+           class_id, class_code, class_full_name, total_subjects, earned_credits, gpa
+    FROM v_student_overview
+    WHERE user_id = p_user_id
+    LIMIT 1;
 END$$
 
 DELIMITER ;
@@ -833,13 +843,15 @@ BEGIN
     COMMIT;
 END$$
 
--- [TV3 - Transaction 3] Nhập điểm hàng loạt theo chuỗi "SV001:8.5;SV002:9.0" (1 dòng lỗi -> ROLLBACK cả mẻ)
+-- [TV3 - Transaction 3] Nhập điểm hàng loạt theo chuỗi "SV001:8.5;SV002:9.0" (có kiểm tra phân công GV theo học kỳ; 1 dòng lỗi -> ROLLBACK cả mẻ)
 DROP PROCEDURE IF EXISTS sp_tx_batch_import_grades$$
 CREATE PROCEDURE sp_tx_batch_import_grades(
     IN p_subject_id INT,
     IN p_semester   VARCHAR(20),
     IN p_payload    TEXT,
-    IN p_changed_by VARCHAR(100)
+    IN p_changed_by VARCHAR(100),
+    IN p_actor_role VARCHAR(20),
+    IN p_teacher_id INT
 )
 SQL SECURITY DEFINER
 BEGIN
@@ -850,6 +862,7 @@ BEGIN
     DECLARE v_score_str  VARCHAR(20);
     DECLARE v_score      DECIMAL(4,2);
     DECLARE v_student_id INT;
+    DECLARE v_class_id   INT;
     DECLARE v_count      INT DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -860,6 +873,10 @@ BEGIN
 
     IF p_semester IS NULL OR TRIM(p_semester) = '' THEN
         SET p_semester = '2025-1';
+    END IF;
+
+    IF p_actor_role NOT IN ('admin', 'teacher') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Tài khoản không có quyền nhập điểm hàng loạt!';
     END IF;
 
     IF p_payload IS NULL OR TRIM(p_payload) = '' THEN
@@ -899,9 +916,21 @@ BEGIN
             END IF;
 
             SET v_student_id = NULL;
-            SELECT id INTO v_student_id FROM students WHERE student_code = v_code LIMIT 1;
+            SET v_class_id = NULL;
+            SELECT id, class_id INTO v_student_id, v_class_id
+            FROM students
+            WHERE student_code = v_code
+            LIMIT 1;
+
             IF v_student_id IS NULL THEN
                 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Tồn tại mã sinh viên không hợp lệ trong danh sách! Đã ROLLBACK toàn bộ.';
+            END IF;
+
+            IF p_actor_role = 'teacher' THEN
+                IF p_teacher_id IS NULL OR v_class_id IS NULL
+                   OR fn_check_teacher_permission(p_teacher_id, p_subject_id, v_class_id, p_semester) = 0 THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Giảng viên không được phân công giảng dạy môn học cho lớp của sinh viên trong học kỳ này! Đã ROLLBACK toàn bộ.';
+                END IF;
             END IF;
 
             INSERT INTO grades (student_id, subject_id, semester, score, status)
@@ -1048,51 +1077,54 @@ DELIMITER ;
 -- PHẦN 8: MÔ HÌNH PHÂN QUYỀN BẢO MẬT Ở TẦNG HQTCSDL (RBAC - MariaDB 10.4+)
 -- ============================================================================
 
--- 1. Tạo 3 Role tương ứng 3 vai trò nghiệp vụ
-CREATE ROLE IF NOT EXISTS role_admin;
-CREATE ROLE IF NOT EXISTS role_teacher;
-CREATE ROLE IF NOT EXISTS role_student;
+-- 1. Tạo 3 Role tương ứng 3 vai trò nghiệp vụ (reset sạch quyền cũ nếu chạy lại)
+DROP ROLE IF EXISTS role_admin;
+DROP ROLE IF EXISTS role_teacher;
+DROP ROLE IF EXISTS role_student;
 
--- 2. Phân quyền cho role_admin (Toàn quyền trên CSDL testdb)
-GRANT ALL PRIVILEGES ON testdb.* TO role_admin;
+CREATE ROLE role_admin;
+CREATE ROLE role_teacher;
+CREATE ROLE role_student;
+
+-- 2. Phân quyền cho role_admin (Toàn quyền trên CSDL studyhub_hqtcsdl)
+GRANT ALL PRIVILEGES ON studyhub_hqtcsdl.* TO role_admin;
 
 -- 3. Phân quyền cho role_teacher (Giảng viên)
 --    - Được đọc danh sách SV, lớp, môn, phân công, điểm và các View thống kê
 --    - Được gọi các Stored Procedure / Function nhập điểm, tìm kiếm, báo cáo
---    - KHÔNG có quyền DELETE trên students, subjects, users, audit_logs
-GRANT SELECT ON testdb.students TO role_teacher;
-GRANT SELECT ON testdb.classes TO role_teacher;
-GRANT SELECT ON testdb.subjects TO role_teacher;
-GRANT SELECT ON testdb.teachers TO role_teacher;
-GRANT SELECT ON testdb.teaching_assignments TO role_teacher;
-GRANT SELECT, INSERT, UPDATE ON testdb.grades TO role_teacher;
+--    - KHÔNG có quyền DELETE trên students, subjects, grades, users, audit_logs
+GRANT SELECT ON studyhub_hqtcsdl.students TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.classes TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.subjects TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.teachers TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.teaching_assignments TO role_teacher;
+GRANT SELECT, INSERT, UPDATE ON studyhub_hqtcsdl.grades TO role_teacher;
 
-GRANT SELECT ON testdb.v_student_overview TO role_teacher;
-GRANT SELECT ON testdb.v_subject_statistics TO role_teacher;
-GRANT SELECT ON testdb.v_grade_details TO role_teacher;
-GRANT SELECT ON testdb.v_student_gpa_ranking TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.v_student_overview TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.v_subject_statistics TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.v_grade_details TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.v_student_gpa_ranking TO role_teacher;
 
-GRANT EXECUTE ON FUNCTION  testdb.fn_count_students_in_class TO role_teacher;
-GRANT EXECUTE ON FUNCTION  testdb.fn_get_subject_pass_rate TO role_teacher;
-GRANT EXECUTE ON FUNCTION  testdb.fn_score_to_letter TO role_teacher;
-GRANT EXECUTE ON FUNCTION  testdb.fn_calc_student_gpa TO role_teacher;
-GRANT EXECUTE ON FUNCTION  testdb.fn_check_teacher_permission TO role_teacher;
+GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_count_students_in_class TO role_teacher;
+GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_get_subject_pass_rate TO role_teacher;
+GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_score_to_letter TO role_teacher;
+GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_calc_student_gpa TO role_teacher;
+GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_check_teacher_permission TO role_teacher;
 
-GRANT EXECUTE ON PROCEDURE testdb.sp_search_students TO role_teacher;
-GRANT EXECUTE ON PROCEDURE testdb.sp_upsert_grade TO role_teacher;
-GRANT EXECUTE ON PROCEDURE testdb.sp_get_class_report TO role_teacher;
-GRANT EXECUTE ON PROCEDURE testdb.sp_tx_batch_import_grades TO role_teacher;
+GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_search_students TO role_teacher;
+GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_upsert_grade TO role_teacher;
+GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_get_class_report TO role_teacher;
+GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_tx_batch_import_grades TO role_teacher;
 
--- 4. Phân quyền cho role_student (Sinh viên - Nguyên tắc quyền tối thiểu)
---    - CHỈ được SELECT trên các View công khai / bảng điểm và gọi SP lấy bảng điểm cá nhân
---    - KHÔNG được SELECT trực tiếp bảng users, audit_logs, teachers
---    - KHÔNG có quyền INSERT / UPDATE / DELETE trên bất kỳ bảng nào
-GRANT SELECT ON testdb.v_student_overview TO role_student;
-GRANT SELECT ON testdb.v_grade_details TO role_student;
-GRANT SELECT ON testdb.v_subject_statistics TO role_student;
-GRANT EXECUTE ON FUNCTION  testdb.fn_score_to_letter TO role_student;
-GRANT EXECUTE ON FUNCTION  testdb.fn_calc_student_gpa TO role_student;
-GRANT EXECUTE ON PROCEDURE testdb.sp_get_student_transcript TO role_student;
+-- 4. Phân quyền chặt chẽ cho role_student (Sinh viên - Nguyên tắc quyền tối thiểu)
+--    - KHÔNG được SELECT trên v_grade_details hay v_student_overview (tránh xem dữ liệu SV khác!)
+--    - CHỈ được gọi sp_get_student_transcript(user_id) để xem điểm & hồ sơ của chính mình
+--    - CHỈ được SELECT v_subject_statistics (thống kê môn học công khai, không chứa PII sinh viên)
+--    - KHÔNG được SELECT users, audit_logs, students, grades, teachers; KHÔNG có INSERT/UPDATE/DELETE
+GRANT SELECT ON studyhub_hqtcsdl.v_subject_statistics TO role_student;
+GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_score_to_letter TO role_student;
+GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_calc_student_gpa TO role_student;
+GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_get_student_transcript TO role_student;
 
 -- 5. Tạo 3 tài khoản MySQL/MariaDB tương ứng và gán Role mặc định
 CREATE USER IF NOT EXISTS 'db_admin'@'localhost'   IDENTIFIED BY 'Admin@123';

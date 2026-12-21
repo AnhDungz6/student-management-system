@@ -124,8 +124,10 @@
             <!-- Demo kiem thu phan quyen RBAC tren tai khoan db_student -->
             <div class="bg-white border rounded-4 p-4">
                 <h6 class="fw-bold mb-2"><i class="bi bi-shield-exclamation text-danger me-2"></i>Kiểm thử phân quyền MySQL trên tài khoản <code><?= htmlspecialchars($activeDbUser ?? 'db_student') ?></code></h6>
-                <p class="small text-muted">Tài khoản sinh viên chỉ có quyền <code>SELECT</code> qua View/SP, bị MySQL chặn khi truy cập trực tiếp bảng <code>users</code>, <code>audit_logs</code> hoặc <code>DELETE</code> điểm:</p>
+                <p class="small text-muted">Tài khoản sinh viên chỉ được gọi SP cá nhân <code>sp_get_student_transcript</code>, bị MySQL chặn khi đọc điểm/hồ sơ sinh viên khác (<code>v_grade_details</code>, <code>v_student_overview</code>), đọc <code>users</code>/<code>audit_logs</code> hoặc <code>DELETE</code>:</p>
                 <form method="POST" action="?controller=report&action=testRbac" class="d-flex flex-wrap gap-2 mb-3">
+                    <button type="submit" name="probe" value="read_all_grades" class="btn btn-sm btn-outline-danger">Thử SELECT v_grade_details (xem điểm SV khác)</button>
+                    <button type="submit" name="probe" value="read_all_students" class="btn btn-sm btn-outline-danger">Thử SELECT v_student_overview (xem SV khác)</button>
                     <button type="submit" name="probe" value="read_users" class="btn btn-sm btn-outline-danger">Thử SELECT bảng users</button>
                     <button type="submit" name="probe" value="read_audit" class="btn btn-sm btn-outline-danger">Thử SELECT bảng audit_logs</button>
                     <button type="submit" name="probe" value="delete_grades" class="btn btn-sm btn-outline-danger">Thử DELETE trên grades</button>

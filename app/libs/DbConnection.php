@@ -7,30 +7,36 @@ class DbConnection
     private $dbname;
     private $conn;
     private $activeDbUser;
+    private $lastError;
 
     /**
+     * Ket noi CSDL nghiem ngat theo dung tai khoan MySQL cua tung vai tro (RBAC)
+     * Khong tu dong quay ve root de dam bao tinh bao mat cua HQTCSDL.
+     *
      * @param string|null $role 'admin' | 'teacher' | 'student' | 'auth' | null (auto from session)
      */
     public function __construct($role = null)
     {
-        $this->host = DB_HOST;
+        $this->host   = DB_HOST;
         $this->dbname = DB_NAME;
 
         if ($role === null) {
-            $role = $_SESSION['user_role'] ?? 'admin';
+            $role = $_SESSION['user_role'] ?? '';
         }
 
-        // Khi xac thuc dang nhap ('auth'), dung db_admin (hoac fallback root) de doc bang users
-        $lookupRole = ($role === 'auth') ? 'admin' : $role;
+        // Khi xac thuc dang nhap ('auth'), chi dung tai khoan db_admin de doc bang users
+        $lookupRole   = ($role === 'auth') ? 'admin' : $role;
         $roleAccounts = defined('DB_ROLE_ACCOUNTS') ? DB_ROLE_ACCOUNTS : [];
 
-        if (isset($roleAccounts[$lookupRole])) {
-            $this->user = $roleAccounts[$lookupRole]['user'];
-            $this->pass = $roleAccounts[$lookupRole]['pass'];
-        } else {
-            $this->user = DB_USER;
-            $this->pass = DB_PASS;
+        if (!isset($roleAccounts[$lookupRole])) {
+            $this->conn         = null;
+            $this->activeDbUser = null;
+            $this->lastError    = 'Vai trò không hợp lệ hoặc chưa được cấu hình tài khoản CSDL.';
+            return;
         }
+
+        $this->user = $roleAccounts[$lookupRole]['user'];
+        $this->pass = $roleAccounts[$lookupRole]['pass'];
 
         $this->connect();
     }
@@ -45,24 +51,15 @@ class DbConnection
         ];
 
         try {
-            $this->conn = new PDO($dsn, $this->user, $this->pass, $options);
+            $this->conn         = new PDO($dsn, $this->user, $this->pass, $options);
             $this->activeDbUser = $this->user;
+            $this->lastError    = null;
         } catch (PDOException $e) {
-            // Fallback ve tai khoan mac dinh (root) neu chua chay phan GRANT ROLE
-            if ($this->user !== DB_USER) {
-                try {
-                    $this->conn = new PDO($dsn, DB_USER, DB_PASS, $options);
-                    $this->activeDbUser = DB_USER . ' (fallback)';
-                } catch (PDOException $e2) {
-                    $this->conn = null;
-                    $this->activeDbUser = null;
-                    return;
-                }
-            } else {
-                $this->conn = null;
-                $this->activeDbUser = null;
-                return;
-            }
+            // Khong fallback ve root! Tu choi ket noi de giu vung phan quyen RBAC.
+            $this->conn         = null;
+            $this->activeDbUser = null;
+            $this->lastError    = $e->getMessage();
+            return;
         }
 
         // Gan bien phien @app_current_user de Trigger audit_logs ghi nhan dung email nguoi dung
@@ -71,7 +68,7 @@ class DbConnection
                 $stmt = $this->conn->prepare("SET @app_current_user = :email");
                 $stmt->execute([':email' => $_SESSION['user_email']]);
             } catch (PDOException $e) {
-                // Bo qua neu khong set duoc
+                // Bo qua neu phien khong can bien nay
             }
         }
     }
@@ -84,5 +81,10 @@ class DbConnection
     public function getActiveDbUser()
     {
         return $this->activeDbUser ?? 'N/A';
+    }
+
+    public function getLastError()
+    {
+        return $this->lastError;
     }
 }
