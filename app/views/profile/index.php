@@ -43,12 +43,7 @@
             <div class="page-banner">
                 <div class="page-banner-title">
                     <h2>Hồ sơ cá nhân &amp; Đổi mật khẩu</h2>
-                    <p>Quản lý thông tin tài khoản và cập nhật mật khẩu an toàn qua Stored Procedure bảo mật.</p>
-                </div>
-                <div class="db-pill">
-                    <span class="live-dot"></span>
-                    <i class="bi bi-database-lock"></i>
-                    <span>DB User: <strong><?= htmlspecialchars($activeDbUser ?? 'N/A') ?></strong></span>
+                    <p>Xem thông tin tài khoản và cập nhật mật khẩu đăng nhập của bạn.</p>
                 </div>
             </div>
 
@@ -71,8 +66,7 @@
                         <table class="table table-sm mb-0 mt-2">
                             <tr><td class="text-muted">Họ và tên</td><td class="fw-semibold"><?= htmlspecialchars($_SESSION['user_name'] ?? '') ?></td></tr>
                             <tr><td class="text-muted">Email đăng nhập</td><td><?= htmlspecialchars($_SESSION['user_email'] ?? '') ?></td></tr>
-                            <tr><td class="text-muted">Vai trò ứng dụng</td><td><span class="badge-code"><?= $roleLabel ?></span></td></tr>
-                            <tr><td class="text-muted">Tài khoản MariaDB</td><td><code><?= htmlspecialchars($activeDbUser ?? 'N/A') ?></code></td></tr>
+                            <tr><td class="text-muted">Vai trò</td><td><span class="badge-code"><?= $roleLabel ?></span></td></tr>
                             <?php if (!empty($studentProfile)): ?>
                                 <tr><td class="text-muted">Mã sinh viên</td><td><span class="badge-code"><?= htmlspecialchars($studentProfile['student_code']) ?></span></td></tr>
                                 <tr><td class="text-muted">Lớp hành chính</td><td class="fw-semibold"><?= htmlspecialchars($studentProfile['class_code'] ?? '') ?></td></tr>
@@ -89,9 +83,8 @@
                                 <span class="op-icon" style="background:#fef3c7; color:#d97706;"><i class="bi bi-key-fill"></i></span>
                                 <h5 class="op-title">Đổi mật khẩu cá nhân</h5>
                             </div>
-                            <span class="sql-tag">SP: sp_change_user_password</span>
                         </div>
-                        <p class="op-desc">Mật khẩu được băm bcrypt và cập nhật qua Stored Procedure <code>SQL SECURITY DEFINER</code>, tự động ghi Audit Log.</p>
+                        <p class="op-desc">Nhập mật khẩu hiện tại và mật khẩu mới để bảo vệ tài khoản của bạn.</p>
                         <form method="POST" action="?controller=profile&action=changePassword">
                             <div class="mb-2">
                                 <label class="form-label small fw-semibold mb-1">Mật khẩu hiện tại</label>

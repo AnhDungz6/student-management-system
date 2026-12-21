@@ -31,12 +31,7 @@
             <!-- HEADER -->
             <header class="top-header">
 
-                <div class="d-flex align-items-center gap-3">
-                    <h5 class="header-title mb-0">Trang chủ</h5>
-                    <span class="badge bg-light text-dark border">
-                        <i class="bi bi-shield-lock-fill text-primary me-1"></i>DB User: <?= htmlspecialchars($activeDbUser ?? 'N/A') ?>
-                    </span>
-                </div>
+                <h5 class="header-title">Trang chủ</h5>
 
                 <div class="header-right">
 

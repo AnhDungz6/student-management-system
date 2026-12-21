@@ -36,10 +36,9 @@
         <main class="content">
             <div class="page-banner">
                 <div class="page-banner-title">
-                    <h2><?= $isAdmin ? 'Danh mục Lớp học' : 'Các lớp học bạn đang phụ trách' ?></h2>
-                    <p><?= $isAdmin ? 'Quản lý sĩ số tự động đồng bộ qua Trigger khi thêm, chuyển hoặc xóa sinh viên.' : 'Chỉ hiển thị các lớp có phân công giảng dạy của bạn trong hệ thống.' ?></p>
+                    <h2><?= $isAdmin ? 'Danh mục Lớp học' : 'Các lớp học phụ trách' ?></h2>
+                    <p><?= $isAdmin ? 'Theo dõi sĩ số sinh viên, cố vấn học tập và quản lý danh sách các lớp đào tạo.' : 'Danh sách các lớp học bạn được phân công giảng dạy trong học kỳ.' ?></p>
                 </div>
-                <span class="sql-tag">Trigger: trg_students_after_*</span>
             </div>
 
             <?php if (!empty($flashSuccess)): ?>

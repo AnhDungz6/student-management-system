@@ -36,19 +36,16 @@ $homeLink = ($currentRole === 'student') ? '?controller=report&action=myGrades' 
                 <i class="bi bi-book"></i><span>Quản lý môn học</span>
             </a>
             <a href="?controller=report&action=index#tab-ops" class="menu-link <?= $activeMenu === 'ops' ? 'active' : '' ?>">
-                <i class="bi bi-person-workspace"></i><span>Phân công &amp; Transaction</span>
+                <i class="bi bi-person-workspace"></i><span>Phân công &amp; Học vụ</span>
             </a>
             <a href="?controller=grade&action=index" class="menu-link <?= $activeMenu === 'grade' ? 'active' : '' ?>">
                 <i class="bi bi-star"></i><span>Quản lý điểm</span>
             </a>
             <a href="?controller=report&action=index#tab-stats" class="menu-link <?= $activeMenu === 'report' ? 'active' : '' ?>">
-                <i class="bi bi-graph-up-arrow"></i><span>Thống kê &amp; báo cáo</span>
+                <i class="bi bi-graph-up-arrow"></i><span>Thống kê &amp; Báo cáo</span>
             </a>
             <a href="?controller=report&action=index#tab-audit" class="menu-link <?= $activeMenu === 'audit' ? 'active' : '' ?>">
                 <i class="bi bi-clock-history"></i><span>Nhật ký hệ thống</span>
-            </a>
-            <a href="?controller=report&action=index#tab-rbac" class="menu-link <?= $activeMenu === 'rbac' ? 'active' : '' ?>">
-                <i class="bi bi-shield-lock"></i><span>Kiểm thử HQTCSDL</span>
             </a>
             <a href="?controller=profile&action=index" class="menu-link <?= $activeMenu === 'profile' ? 'active' : '' ?>">
                 <i class="bi bi-person-circle"></i><span>Thông tin cá nhân</span>
@@ -77,10 +74,7 @@ $homeLink = ($currentRole === 'student') ? '?controller=report&action=myGrades' 
                 <i class="bi bi-file-earmark-arrow-up"></i><span>Nhập điểm hàng loạt</span>
             </a>
             <a href="?controller=report&action=index#tab-stats" class="menu-link <?= $activeMenu === 'report' ? 'active' : '' ?>">
-                <i class="bi bi-graph-up-arrow"></i><span>Thống kê học tập</span>
-            </a>
-            <a href="?controller=report&action=index#tab-rbac" class="menu-link <?= $activeMenu === 'rbac' ? 'active' : '' ?>">
-                <i class="bi bi-shield-lock"></i><span>Kiểm thử HQTCSDL</span>
+                <i class="bi bi-graph-up-arrow"></i><span>Thống kê &amp; Báo cáo</span>
             </a>
             <a href="?controller=profile&action=index" class="menu-link <?= $activeMenu === 'profile' ? 'active' : '' ?>">
                 <i class="bi bi-person-circle"></i><span>Thông tin cá nhân</span>
@@ -91,13 +85,10 @@ $homeLink = ($currentRole === 'student') ? '?controller=report&action=myGrades' 
         <p class="menu-title">CỔNG SINH VIÊN</p>
         <nav class="menu-links">
             <a href="?controller=report&action=myGrades" class="menu-link <?= $activeMenu === 'myGrades' ? 'active' : '' ?>">
-                <i class="bi bi-grid"></i><span>Tổng quan &amp; Bảng điểm</span>
+                <i class="bi bi-grid"></i><span>Tổng quan học tập</span>
             </a>
             <a href="?controller=report&action=myGrades#my-grades" class="menu-link">
-                <i class="bi bi-journal-check"></i><span>Môn học &amp; Điểm số</span>
-            </a>
-            <a href="?controller=report&action=myGrades#student-rbac" class="menu-link">
-                <i class="bi bi-shield-lock"></i><span>Kiểm thử phân quyền</span>
+                <i class="bi bi-journal-check"></i><span>Bảng điểm cá nhân</span>
             </a>
             <a href="?controller=profile&action=index" class="menu-link <?= $activeMenu === 'profile' ? 'active' : '' ?>">
                 <i class="bi bi-person-circle"></i><span>Hồ sơ &amp; Đổi mật khẩu</span>

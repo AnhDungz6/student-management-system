@@ -35,10 +35,9 @@
         <main class="content">
             <div class="page-banner">
                 <div class="page-banner-title">
-                    <h2>Quản lý tài khoản &amp; Phân quyền</h2>
-                    <p>Cấp tài khoản đăng nhập cho Quản trị viên, Giảng viên và Sinh viên. Trigger bảo vệ không cho xóa Admin cuối cùng.</p>
+                    <h2>Quản lý tài khoản</h2>
+                    <p>Quản lý danh sách tài khoản Quản trị viên, Giảng viên và Sinh viên trong hệ thống.</p>
                 </div>
-                <span class="sql-tag">Trigger: trg_users_before_delete</span>
             </div>
 
             <?php if (!empty($flashSuccess)): ?>
