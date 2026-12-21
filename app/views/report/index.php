@@ -557,6 +557,16 @@
     const tabBtns  = document.querySelectorAll('.report-tab-btn');
     const tabPanes = document.querySelectorAll('.tab-pane-custom');
 
+    function syncSidebarActive(tabId) {
+        const sidebarLinks = document.querySelectorAll('.sidebar .menu-link');
+        sidebarLinks.forEach(link => {
+            const href = link.getAttribute('href') || '';
+            if (href.includes('controller=report')) {
+                link.classList.toggle('active', href.endsWith('#' + tabId));
+            }
+        });
+    }
+
     function activateTab(tabId) {
         const targetBtn  = document.querySelector(`.report-tab-btn[data-tab="${tabId}"]`);
         const targetPane = document.getElementById(tabId);
@@ -566,6 +576,7 @@
         tabPanes.forEach(p => p.classList.remove('active'));
         targetBtn.classList.add('active');
         targetPane.classList.add('active');
+        syncSidebarActive(tabId);
     }
 
     tabBtns.forEach(btn => {
@@ -576,11 +587,14 @@
         });
     });
 
-    const hash = window.location.hash.replace('#', '');
-    if (hash) {
-        const map = { transactions: 'tab-ops', audit: 'tab-audit' };
-        activateTab(map[hash] || hash);
+    function handleHash() {
+        const hash = window.location.hash.replace('#', '');
+        const map = { transactions: 'tab-ops', audit: 'tab-audit', stats: 'tab-stats' };
+        activateTab(map[hash] || hash || 'tab-stats');
     }
+
+    window.addEventListener('hashchange', handleHash);
+    handleHash();
 </script>
 </body>
 </html>

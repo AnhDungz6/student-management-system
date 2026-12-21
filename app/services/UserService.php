@@ -118,7 +118,7 @@ class UserService
                 ':by'   => $email,
             ]);
             $stmt->closeCursor();
-            return ['success' => true, 'message' => 'Đổi mật khẩu thành công (đã ghi Audit Log)!'];
+            return ['success' => true, 'message' => 'Đổi mật khẩu thành công!'];
         } catch (PDOException $e) {
             return ['success' => false, 'message' => 'Lỗi đổi mật khẩu: ' . ($e->errorInfo[2] ?? $e->getMessage())];
         }

@@ -8,7 +8,7 @@ class ReportService
 
     public function __construct()
     {
-        $this->db = new DbConnection();
+        $this->db   = new DbConnection();
         $this->conn = $this->db->getConnection();
     }
 
@@ -17,13 +17,16 @@ class ReportService
         return $this->db->getActiveDbUser();
     }
 
-    // [TV4 - View] Bang xep hang GPA (teacher chi thay lop phu trach)
+    // [TV4 - View] Bang xep hang GPA (fail-closed cho teacher)
     public function getGpaRanking($classId = 0, $role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
         }
-        if ($role === 'teacher' && !empty($teacherId)) {
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
             $sql = "SELECT r.*
                     FROM v_student_gpa_ranking r
                     WHERE r.class_id IN (
@@ -47,12 +50,16 @@ class ReportService
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    // [TV4 - SP] Bao cao tong hop theo lop & hoc ky (teacher chi thay lop phu trach)
+    // [TV4 - SP] Bao cao tong hop theo lop & hoc ky (fail-closed cho teacher)
     public function getClassReport($classId = 0, $semester = '2025-1', $role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
         }
+        if ($role === 'teacher' && empty($teacherId)) {
+            return [];
+        }
+
         $stmt = $this->conn->prepare("CALL sp_get_class_report(:cid, :sem)");
         $stmt->execute([
             ':cid' => (int)$classId,
@@ -61,18 +68,35 @@ class ReportService
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $stmt->closeCursor();
 
-        if ($role === 'teacher' && !empty($teacherId)) {
+        if ($role === 'teacher') {
             $allowedIds = array_column($this->getAllClasses('teacher', $teacherId), 'id');
             $rows = array_values(array_filter($rows, fn($r) => in_array($r['class_id'], $allowedIds)));
         }
         return $rows;
     }
 
-    // [TV2 - View] Thong ke mon hoc
-    public function getSubjectStatistics()
+    // [TV2 - View] Thong ke mon hoc (teacher chi thay cac mon duoc phan cong, fail-closed)
+    public function getSubjectStatistics($role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
+        }
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
+            $stmt = $this->conn->prepare(
+                "SELECT v.*
+                 FROM v_subject_statistics v
+                 WHERE v.id IN (
+                     SELECT DISTINCT ta.subject_id
+                     FROM teaching_assignments ta
+                     WHERE ta.teacher_id = :tid
+                 )
+                 ORDER BY v.id ASC"
+            );
+            $stmt->execute([':tid' => (int)$teacherId]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         $stmt = $this->conn->query("SELECT * FROM v_subject_statistics ORDER BY id ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
@@ -85,7 +109,7 @@ class ReportService
             return [];
         }
         $limit = max(1, min(100, (int)$limit));
-        $stmt = $this->conn->query("SELECT * FROM v_audit_log_report LIMIT {$limit}");
+        $stmt  = $this->conn->query("SELECT * FROM v_audit_log_report LIMIT {$limit}");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
@@ -94,7 +118,10 @@ class ReportService
         if ($this->conn === null) {
             return [];
         }
-        if ($role === 'teacher' && !empty($teacherId)) {
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
             $stmt = $this->conn->prepare(
                 "SELECT DISTINCT c.*
                  FROM classes c
@@ -130,7 +157,10 @@ class ReportService
                 INNER JOIN teachers t ON t.id = ta.teacher_id
                 INNER JOIN subjects sub ON sub.id = ta.subject_id
                 INNER JOIN classes c ON c.id = ta.class_id";
-        if ($role === 'teacher' && !empty($teacherId)) {
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
             $sql .= " WHERE ta.teacher_id = :tid ORDER BY ta.semester DESC, c.class_code ASC, sub.code ASC";
             $stmt = $this->conn->prepare($sql);
             $stmt->execute([':tid' => (int)$teacherId]);
@@ -139,57 +169,5 @@ class ReportService
         $sql .= " ORDER BY ta.semester DESC, c.class_code ASC, sub.code ASC";
         $stmt = $this->conn->query($sql);
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
-    }
-
-    public function getStudentOverviewByUserId($userId)
-    {
-        if ($this->conn === null) {
-            return null;
-        }
-        $stmt = $this->conn->prepare("SELECT * FROM v_student_overview WHERE user_id = :uid LIMIT 1");
-        $stmt->execute([':uid' => (int)$userId]);
-        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-    }
-
-    /**
-     * Demo kiem thu phan quyen thuc te tren tang MySQL/MariaDB
-     * Cho phep chung minh tai khoan db_student / db_teacher bi HQTCSDL chan khi chay lenh trai phep
-     */
-    public function runRbacProbe($probeType)
-    {
-        if ($this->conn === null) {
-            return ['allowed' => false, 'sql' => '', 'message' => 'Không thể kết nối CSDL.'];
-        }
-
-        $probes = [
-            'read_users'        => "SELECT id, email, role FROM users LIMIT 1",
-            'read_audit'        => "SELECT id, action FROM audit_logs LIMIT 1",
-            'read_all_grades'   => "SELECT student_code, subject_code, score FROM v_grade_details LIMIT 5",
-            'read_all_students' => "SELECT student_code, full_name, gpa FROM v_student_overview LIMIT 5",
-            'delete_grades'     => "DELETE FROM grades WHERE id = -99999",
-            'delete_student'    => "DELETE FROM students WHERE id = -99999",
-        ];
-
-        $sql = $probes[$probeType] ?? $probes['read_users'];
-
-        try {
-            $stmt = $this->conn->query($sql);
-            if ($stmt) {
-                $stmt->closeCursor();
-            }
-            return [
-                'allowed' => true,
-                'sql'     => $sql,
-                'db_user' => $this->getActiveDbUser(),
-                'message' => 'ĐƯỢC PHÉP thực thi trên tài khoản MySQL hiện tại (' . $this->getActiveDbUser() . ').',
-            ];
-        } catch (PDOException $e) {
-            return [
-                'allowed' => false,
-                'sql'     => $sql,
-                'db_user' => $this->getActiveDbUser(),
-                'message' => 'BỊ MYSQL CHẶN ĐÚNG PHÂN QUYỀN: ' . $e->getMessage(),
-            ];
-        }
     }
 }

@@ -146,6 +146,7 @@
                                     <th>Họ tên</th>
                                     <th style="width: 130px;">Lớp</th>
                                     <th>Môn học</th>
+                                    <th style="width: 95px; text-align: center;">Học kỳ</th>
                                     <th style="width: 100px; text-align: center;">Điểm</th>
                                     <th style="width: 110px; text-align: center;">Thao tác</th>
                                 </tr>
@@ -165,6 +166,7 @@
                                             </td>
                                             <td><?= htmlspecialchars((string)$grade->getClassName()); ?></td>
                                             <td><?= htmlspecialchars((string)$grade->getSubjectName()); ?></td>
+                                            <td style="text-align: center;"><span class="badge bg-light text-dark border"><?= htmlspecialchars((string)$grade->getSemester()); ?></span></td>
                                             <td style="text-align: center;">
                                                 <span class="badge-grade"><?= htmlspecialchars((string)$grade->getScore()); ?></span>
                                             </td>
@@ -184,7 +186,7 @@
                                     <?php endforeach; ?>
                                 <?php else: ?>
                                     <tr>
-                                        <td colspan="7">
+                                        <td colspan="8">
                                             <div class="empty-table-state">
                                                 <div class="empty-table-icon"><i class="bi bi-journal-x"></i></div>
                                                 <?php if (!empty($selectedClass) || !empty($selectedSubject)): ?>

@@ -579,13 +579,30 @@ BEGIN
     ORDER BY c.class_code ASC;
 END$$
 
--- [TV5 - Procedure 5] Lấy bảng điểm & hồ sơ cá nhân của đúng sinh viên đang đăng nhập (Row-Level Security)
+-- [TV5 - Procedure 5] Lấy bảng điểm & hồ sơ cá nhân của đúng sinh viên đang đăng nhập (Row-Level Security + xác minh @app_current_user)
 DROP PROCEDURE IF EXISTS sp_get_student_transcript$$
 CREATE PROCEDURE sp_get_student_transcript(
     IN p_user_id INT
 )
 SQL SECURITY DEFINER
 BEGIN
+    DECLARE v_user_email VARCHAR(100) DEFAULT NULL;
+
+    SELECT email INTO v_user_email
+    FROM users
+    WHERE id = p_user_id
+    LIMIT 1;
+
+    -- Neu ket noi bang db_student (dung USER() vi trong SP DEFINER thi CURRENT_USER() la root), bat buoc @app_current_user phai khop email cua p_user_id
+    IF USER() LIKE 'db_student@%' THEN
+        IF @app_current_user IS NULL OR v_user_email IS NULL
+           OR (LOWER(CAST(@app_current_user AS CHAR CHARACTER SET utf8mb4)) COLLATE utf8mb4_unicode_ci
+               <> LOWER(v_user_email) COLLATE utf8mb4_unicode_ci) THEN
+            SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Không được phép truy xuất bảng điểm của sinh viên khác!';
+        END IF;
+    END IF;
+
     -- Result Set 1: Bảng điểm cá nhân của đúng sinh viên đang đăng nhập
     SELECT *
     FROM v_grade_details
@@ -600,7 +617,7 @@ BEGIN
     LIMIT 1;
 END$$
 
--- Thủ tục bảo mật đổi mật khẩu cá nhân (cho phép teacher/student đổi mật khẩu mà không cần quyền UPDATE trực tiếp bảng users)
+-- Thủ tục bảo mật đổi mật khẩu cá nhân (tự xác minh danh tính người gọi ở tầng CSDL)
 DROP PROCEDURE IF EXISTS sp_change_user_password$$
 CREATE PROCEDURE sp_change_user_password(
     IN p_user_id       INT,
@@ -609,12 +626,37 @@ CREATE PROCEDURE sp_change_user_password(
 )
 SQL SECURITY DEFINER
 BEGIN
+    DECLARE v_target_email VARCHAR(100) DEFAULT NULL;
+    DECLARE v_caller_email VARCHAR(100) DEFAULT NULL;
+
+    SELECT email INTO v_target_email
+    FROM users
+    WHERE id = p_user_id
+    LIMIT 1;
+
+    IF v_target_email IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Tài khoản cần đổi mật khẩu không tồn tại!';
+    END IF;
+
+    SET v_caller_email = COALESCE(NULLIF(@app_current_user, ''), NULLIF(p_changed_by, ''));
+
+    -- Khi khong phai root/db_admin (dung USER() de lay dung nguoi goi trong SP DEFINER), chi duoc doi mat khau cua chinh minh
+    IF USER() NOT LIKE 'root@%' AND USER() NOT LIKE 'db_admin@%' THEN
+        IF v_caller_email IS NULL
+           OR (LOWER(CAST(v_caller_email AS CHAR CHARACTER SET utf8mb4)) COLLATE utf8mb4_unicode_ci
+               <> LOWER(v_target_email) COLLATE utf8mb4_unicode_ci) THEN
+            SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Bạn chỉ được phép đổi mật khẩu cho chính tài khoản của mình!';
+        END IF;
+    END IF;
+
     UPDATE users
     SET password = p_new_pass_hash
     WHERE id = p_user_id;
 
     INSERT INTO audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
-    VALUES ('users', 'CHANGE_PASSWORD', p_user_id, '***', 'PASSWORD_UPDATED', COALESCE(NULLIF(p_changed_by, ''), CURRENT_USER()));
+    VALUES ('users', 'CHANGE_PASSWORD', p_user_id, '***', 'PASSWORD_UPDATED', COALESCE(v_caller_email, CURRENT_USER()));
 END$$
 
 DELIMITER ;
@@ -1107,15 +1149,15 @@ CREATE ROLE role_student;
 GRANT ALL PRIVILEGES ON studyhub_hqtcsdl.* TO role_admin;
 
 -- 3. Phân quyền cho role_teacher (Giảng viên)
---    - Được đọc danh sách SV, lớp, môn, phân công, điểm và các View thống kê
---    - Được gọi các Stored Procedure / Function nhập điểm, tìm kiếm, báo cáo
---    - KHÔNG có quyền DELETE trên students, subjects, grades, users, audit_logs
+--    - Chỉ được SELECT các bảng nghiệp vụ & View; MỌI thao tác nhập/sửa điểm BẮT BUỘC đi qua Stored Procedure
+--      (sp_upsert_grade / sp_tx_batch_import_grades) để kiểm tra phân công theo lớp, môn & học kỳ
+--    - KHÔNG có quyền INSERT/UPDATE/DELETE trực tiếp trên grades, students, subjects, users, audit_logs
 GRANT SELECT ON studyhub_hqtcsdl.students TO role_teacher;
 GRANT SELECT ON studyhub_hqtcsdl.classes TO role_teacher;
 GRANT SELECT ON studyhub_hqtcsdl.subjects TO role_teacher;
 GRANT SELECT ON studyhub_hqtcsdl.teachers TO role_teacher;
 GRANT SELECT ON studyhub_hqtcsdl.teaching_assignments TO role_teacher;
-GRANT SELECT, INSERT, UPDATE ON studyhub_hqtcsdl.grades TO role_teacher;
+GRANT SELECT ON studyhub_hqtcsdl.grades TO role_teacher;
 
 GRANT SELECT ON studyhub_hqtcsdl.v_student_overview TO role_teacher;
 GRANT SELECT ON studyhub_hqtcsdl.v_subject_statistics TO role_teacher;

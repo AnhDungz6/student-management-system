@@ -112,16 +112,22 @@ CALL sp_tx_batch_import_grades(5, '2025-1', 'SV001:8.5;SV002:9.0', 'admin@studyh
 -- PHẦN 6: KIỂM THỬ PHÂN QUYỀN RBAC TẦNG HQTCSDL (Chạy bằng từng tài khoản DB)
 -- ============================================================================
 -- 1) Tài khoản Sinh viên (mysql -u db_student -pStudent@123 studyhub_hqtcsdl):
---    CALL sp_get_student_transcript(4);  --> THÀNH CÔNG (chỉ thấy điểm & hồ sơ của SV001)
+--    SET @app_current_user = 'an@studyhub.edu.vn';
+--    CALL sp_get_student_transcript(4);  --> THÀNH CÔNG (khớp email SV001)
+--    CALL sp_get_student_transcript(5);  --> BỊ CHẶN (không xem được bảng điểm SV002!)
+--    CALL sp_change_user_password(5, 'x', 'an@studyhub.edu.vn'); --> BỊ CHẶN (không đổi được mật khẩu người khác!)
 --    SELECT * FROM v_subject_statistics; --> THÀNH CÔNG (thống kê môn công khai)
---    SELECT * FROM v_grade_details;      --> BỊ CHẶN (không xem được điểm SV khác!)
---    SELECT * FROM v_student_overview;   --> BỊ CHẶN (không xem được hồ sơ SV khác!)
+--    SELECT * FROM v_grade_details;      --> BỊ CHẶN (SELECT command denied)
+--    SELECT * FROM v_student_overview;   --> BỊ CHẶN (SELECT command denied)
 --    SELECT * FROM users;                --> BỊ CHẶN (SELECT command denied)
 --    DELETE FROM grades WHERE id = 1;    --> BỊ CHẶN (DELETE command denied)
 --
 -- 2) Tài khoản Giảng viên (mysql -u db_teacher -pTeacher@123 studyhub_hqtcsdl):
 --    SELECT * FROM students;             --> THÀNH CÔNG
 --    CALL sp_get_class_report(0,'2025-1'); --> THÀNH CÔNG
+--    CALL sp_upsert_grade(1, 1, '2025-1', 8.75, 'teacher', 1); --> THÀNH CÔNG (qua SP có kiểm tra phân công)
+--    INSERT INTO grades (student_id, subject_id, semester, score) VALUES (1,5,'2025-1',9); --> BỊ CHẶN (INSERT command denied!)
+--    UPDATE grades SET score = 10 WHERE id = 1; --> BỊ CHẶN (UPDATE command denied!)
 --    SELECT * FROM users;                --> BỊ CHẶN (SELECT command denied)
 --    SELECT * FROM audit_logs;           --> BỊ CHẶN (SELECT command denied)
 --    DELETE FROM students WHERE id = 1;  --> BỊ CHẶN (DELETE command denied)

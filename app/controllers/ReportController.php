@@ -17,20 +17,19 @@ class ReportController
         $selectedClassId  = (int)($_GET['class_id'] ?? 0);
         $selectedSemester = trim($_GET['semester'] ?? '2025-1');
 
-        $activeDbUser  = $reportService->getActiveDbUser();
-        $classes       = $reportService->getAllClasses($role, $teacherId);
-        $teachers      = ($role === 'admin') ? $reportService->getAllTeachers() : [];
-        $subjects      = $subjectService->getAllSubjects($role, $teacherId);
-        $students      = ($role === 'teacher')
+        $classes      = $reportService->getAllClasses($role, $teacherId);
+        $teachers     = ($role === 'admin') ? $reportService->getAllTeachers() : [];
+        $subjects     = $subjectService->getAllSubjects($role, $teacherId);
+        $students     = ($role === 'teacher')
             ? $studentService->searchStudents('', 0, 'teacher', $teacherId)
             : $studentService->getAllStudents();
-        $gpaRanking    = $reportService->getGpaRanking($selectedClassId, $role, $teacherId);
-        $classReports  = $reportService->getClassReport($selectedClassId, $selectedSemester, $role, $teacherId);
-        $subjectStats  = $reportService->getSubjectStatistics();
-        $assignments   = $reportService->getTeachingAssignments($role, $teacherId);
+        $gpaRanking   = $reportService->getGpaRanking($selectedClassId, $role, $teacherId);
+        $classReports = $reportService->getClassReport($selectedClassId, $selectedSemester, $role, $teacherId);
+        $subjectStats = $reportService->getSubjectStatistics($role, $teacherId);
+        $assignments  = $reportService->getTeachingAssignments($role, $teacherId);
 
         $auditLogs = [];
-        if (($_SESSION['user_role'] ?? '') === 'admin') {
+        if ($role === 'admin') {
             try {
                 $auditLogs = $reportService->getAuditLogs(25);
             } catch (PDOException $e) {
@@ -40,31 +39,25 @@ class ReportController
 
         $flashSuccess = $_SESSION['flash_success'] ?? null;
         $flashError   = $_SESSION['flash_error'] ?? null;
-        $rbacResult   = $_SESSION['rbac_result'] ?? null;
-        unset($_SESSION['flash_success'], $_SESSION['flash_error'], $_SESSION['rbac_result']);
+        unset($_SESSION['flash_success'], $_SESSION['flash_error']);
 
         include APP_ROOT . '/app/views/report/index.php';
     }
 
     public function myGrades()
     {
-        $gradeService  = new GradeService();
-        $reportService = new ReportService();
-
+        $gradeService = new GradeService();
         $userId       = (int)($_SESSION['user_id'] ?? 0);
-        $activeDbUser = $reportService->getActiveDbUser();
         $portalData   = $gradeService->getStudentPortalData($userId);
         $studentInfo  = $portalData['profile'];
         $transcript   = $portalData['transcript'];
 
         $flashError = $_SESSION['flash_error'] ?? null;
-        $rbacResult = $_SESSION['rbac_result'] ?? null;
-        unset($_SESSION['flash_error'], $_SESSION['rbac_result']);
+        unset($_SESSION['flash_error']);
 
         include APP_ROOT . '/app/views/report/my_grades.php';
     }
 
-    // [TV1 - Transaction] Chuyen lop sinh vien
     public function transferClass()
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -72,16 +65,15 @@ class ReportController
             $newClassId = (int)($_POST['new_class_id'] ?? 0);
             try {
                 (new StudentService())->transferStudentClass($studentId, $newClassId, $_SESSION['user_email'] ?? 'admin');
-                $_SESSION['flash_success'] = 'Chuyển lớp thành công (Transaction COMMIT & Trigger đã cập nhật sĩ số + ghi Audit Log)!';
+                $_SESSION['flash_success'] = 'Chuyển lớp sinh viên thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể chuyển lớp: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
         header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
-    // [TV5 - Transaction] Dang ky sinh vien kem tao tai khoan dang nhap
     public function registerStudent()
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -97,16 +89,15 @@ class ReportController
                     $_POST['gender'] ?? 'Nam',
                     $_SESSION['user_email'] ?? 'admin'
                 );
-                $_SESSION['flash_success'] = 'Đăng ký sinh viên + tài khoản thành công (Transaction COMMIT đồng bộ 3 bảng users, students, audit_logs)!';
+                $_SESSION['flash_success'] = 'Tiếp nhận sinh viên mới và cấp tài khoản thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể tiếp nhận sinh viên: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
         header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
-    // [TV3 - Transaction] Nhap diem hang loat (kiem tra phan cong GV theo hoc ky)
     public function batchImportGrades()
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -122,32 +113,30 @@ class ReportController
                     $_SESSION['user_role'] ?? 'admin',
                     $_SESSION['teacher_id'] ?? null
                 );
-                $_SESSION['flash_success'] = 'Nhập điểm hàng loạt thành công (Transaction COMMIT)!';
+                $_SESSION['flash_success'] = 'Đã nhập điểm hàng loạt thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Nhập điểm không thành công: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
         header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
-    // [TV4 - Transaction] Chot & khoa diem hoc ky
     public function lockSemester()
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $semester = trim($_POST['semester'] ?? '2025-1');
             try {
                 (new GradeService())->lockSemesterGrades($semester, $_SESSION['user_email'] ?? 'admin');
-                $_SESSION['flash_success'] = "Đã chốt & khóa toàn bộ điểm học kỳ {$semester} (Transaction COMMIT)!";
+                $_SESSION['flash_success'] = "Đã chốt và khóa toàn bộ sổ điểm học kỳ {$semester}!";
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể khóa sổ điểm: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
         header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
-    // [TV2 - SP] Phan cong giang vien
     public function assignTeacher()
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -158,26 +147,12 @@ class ReportController
                     (int)($_POST['class_id'] ?? 0),
                     trim($_POST['semester'] ?? '2025-1')
                 );
-                $_SESSION['flash_success'] = 'Phân công giảng dạy thành công (sp_assign_teacher_subject)!';
+                $_SESSION['flash_success'] = 'Phân công giảng dạy thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Lỗi phân công: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể phân công: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
         header('Location: ?controller=report&action=index#tab-ops');
-        exit;
-    }
-
-    // Demo kiem thu phan quyen RBAC tren tang MySQL/MariaDB
-    public function testRbac()
-    {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $probe = $_POST['probe'] ?? 'read_users';
-            $_SESSION['rbac_result'] = (new ReportService())->runRbacProbe($probe);
-        }
-        $target = (($_SESSION['user_role'] ?? '') === 'student')
-            ? '?controller=report&action=myGrades'
-            : '?controller=report&action=index#tab-rbac';
-        header('Location: ' . $target);
         exit;
     }
 }

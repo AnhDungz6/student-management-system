@@ -15,26 +15,7 @@
 
 <body>
     <div class="dashboard">
-        <aside class="sidebar">
-            <a href="?controller=home" class="logo">
-                <div class="logo-icon"><i class="bi bi-mortarboard"></i></div>
-                <div class="logo-text">
-                    <h4>StudyHub</h4>
-                    <p>ACADEMIC WORKSPACE</p>
-                </div>
-            </a>
-            <p class="menu-title">HỆ THỐNG QUẢN LÝ</p>
-            <nav class="menu-links">
-                <a href="?controller=home" class="menu-link"><i class="bi bi-grid"></i><span>Trang chủ</span></a>
-                <a href="?controller=student&action=index" class="menu-link"><i class="bi bi-people"></i><span>Quản lý sinh viên</span></a>
-                <a href="?controller=subject&action=index" class="menu-link"><i class="bi bi-book"></i><span>Quản lý môn học</span></a>
-                <a href="?controller=grade&action=index" class="menu-link active"><i class="bi bi-star"></i><span>Quản lý điểm</span></a>
-            </nav>
-            <div class="support-box">
-                <div class="support-icon"><i class="bi bi-question-circle"></i></div>
-                <div><strong>Hỗ trợ kỹ thuật</strong><p>Phòng đào tạo &amp; CNTT</p></div>
-            </div>
-        </aside>
+        <?php $activeMenu = 'grade'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
         <div class="main-area">
             <header class="top-header">
@@ -87,6 +68,16 @@
                                 <input type="text" class="form-input-custom" id="subject_code" name="subject_code"
                                     value="<?= htmlspecialchars($subjectCode ?? (string)($grade->getSubjectCode() ?? '')) ?>"
                                     placeholder="Nhập mã môn học đã tồn tại" required>
+                            </div>
+                        </div>
+
+                        <div class="form-group-custom">
+                            <label for="semester" class="form-label-custom">Học kỳ <span class="text-danger">*</span></label>
+                            <div class="input-wrapper">
+                                <span class="input-icon"><i class="bi bi-calendar3"></i></span>
+                                <input type="text" class="form-input-custom" id="semester" name="semester"
+                                    value="<?= htmlspecialchars($semester ?? (string)$grade->getSemester()) ?>"
+                                    placeholder="Ví dụ: 2025-1" required>
                             </div>
                         </div>
 

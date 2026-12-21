@@ -17,7 +17,10 @@ class SubjectService
     {
         $subjects = [];
         if ($this->conn != null) {
-            if ($role === 'teacher' && !empty($teacherId)) {
+            if ($role === 'teacher') {
+                if (empty($teacherId)) {
+                    return [];
+                }
                 $stmt = $this->conn->prepare(
                     "SELECT DISTINCT s.*
                      FROM subjects s

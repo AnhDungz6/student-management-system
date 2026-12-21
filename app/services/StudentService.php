@@ -54,7 +54,10 @@ class StudentService
     {
         $rows = [];
         if ($this->conn != null) {
-            if ($role === 'teacher' && !empty($teacherId)) {
+            if ($role === 'teacher') {
+                if (empty($teacherId)) {
+                    return [];
+                }
                 $kw = trim((string)$keyword);
                 $sql = "SELECT v.*
                         FROM v_student_overview v

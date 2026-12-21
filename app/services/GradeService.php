@@ -9,15 +9,15 @@ class GradeService
 
     public function __construct()
     {
-        $this->db = new DbConnection();
+        $this->db   = new DbConnection();
         $this->conn = $this->db->getConnection();
     }
 
-    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details (teacher chi thay lop & mon phu trach)
+    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details (fail-closed cho teacher)
     public function getAllGrades($className = null, $subjectId = null, $role = 'admin', $teacherId = null)
     {
         $grades = [];
-        $rows = $this->getGradeDetails($className, $subjectId, $role, $teacherId);
+        $rows   = $this->getGradeDetails($className, $subjectId, $role, $teacherId);
         foreach ($rows as $row) {
             $grades[] = new Grade(
                 $row['id'],
@@ -28,40 +28,45 @@ class GradeService
                 $row['student_name'],
                 $row['student_class'],
                 $row['subject_name'],
-                $row['subject_code'] ?? null
+                $row['subject_code'] ?? null,
+                $row['semester'] ?? '2025-1',
+                $row['status'] ?? 'open'
             );
         }
         return $grades;
     }
 
-    // Tra ve mang assoc day du (co letter_grade, result_label, semester, status)
     public function getGradeDetails($className = null, $subjectId = null, $role = 'admin', $teacherId = null)
     {
         if ($this->conn == null) {
             return [];
         }
-        $sql = "SELECT DISTINCT v.* FROM v_grade_details v";
-        $where = [];
+        if ($role === 'teacher' && empty($teacherId)) {
+            return [];
+        }
+
+        $sql    = "SELECT DISTINCT v.* FROM v_grade_details v";
+        $where  = [];
         $params = [];
 
-        if ($role === 'teacher' && !empty($teacherId)) {
-            $sql .= " INNER JOIN teaching_assignments ta
-                      ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
-            $where[] = "ta.teacher_id = :tid";
-            $params[':tid'] = (int)$teacherId;
+        if ($role === 'teacher') {
+            $sql    .= " INNER JOIN teaching_assignments ta
+                         ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
+            $where[]         = "ta.teacher_id = :tid";
+            $params[':tid']  = (int)$teacherId;
         }
         if (!empty($className)) {
-            $where[] = "v.student_class = :class_name";
+            $where[]               = "v.student_class = :class_name";
             $params[':class_name'] = $className;
         }
         if (!empty($subjectId)) {
-            $where[] = "v.subject_id = :subject_id";
+            $where[]               = "v.subject_id = :subject_id";
             $params[':subject_id'] = (int)$subjectId;
         }
         if (!empty($where)) {
             $sql .= " WHERE " . implode(" AND ", $where);
         }
-        $sql .= " ORDER BY v.id ASC";
+        $sql .= " ORDER BY v.semester DESC, v.id ASC";
 
         $stmt = $this->conn->prepare($sql);
         $stmt->execute($params);
@@ -73,7 +78,10 @@ class GradeService
         if ($this->conn == null) {
             return [];
         }
-        if ($role === 'teacher' && !empty($teacherId)) {
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
             $stmt = $this->conn->prepare(
                 "SELECT DISTINCT c.class_code
                  FROM classes c
@@ -105,11 +113,28 @@ class GradeService
                     $row['student_name'],
                     $row['student_class'],
                     $row['subject_name'],
-                    $row['subject_code'] ?? null
+                    $row['subject_code'] ?? null,
+                    $row['semester'] ?? '2025-1',
+                    $row['status'] ?? 'open'
                 );
             }
         }
         return null;
+    }
+
+    public function canTeacherAccessGrade($gradeId, $teacherId)
+    {
+        if ($this->conn === null || empty($teacherId)) {
+            return false;
+        }
+        $sql = "SELECT COUNT(*)
+                FROM v_grade_details v
+                INNER JOIN teaching_assignments ta
+                    ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester
+                WHERE v.id = :gid AND ta.teacher_id = :tid";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute([':gid' => (int)$gradeId, ':tid' => (int)$teacherId]);
+        return ((int)$stmt->fetchColumn()) > 0;
     }
 
     public function getStudentByCode($studentCode)
@@ -134,17 +159,21 @@ class GradeService
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
-    public function hasGradeForSubject($studentId, $subjectId, $excludeId = null)
+    public function hasGradeForSubject($studentId, $subjectId, $semester = '2025-1', $excludeId = null)
     {
         if ($this->conn === null) {
             return false;
         }
 
-        $sql = "SELECT COUNT(*) FROM grades WHERE student_id = :student_id AND subject_id = :subject_id";
-        $params = [':student_id' => $studentId, ':subject_id' => $subjectId];
+        $sql    = "SELECT COUNT(*) FROM grades WHERE student_id = :student_id AND subject_id = :subject_id AND semester = :semester";
+        $params = [
+            ':student_id' => (int)$studentId,
+            ':subject_id' => (int)$subjectId,
+            ':semester'   => trim($semester) ?: '2025-1',
+        ];
         if (!empty($excludeId)) {
             $sql .= " AND id != :exclude_id";
-            $params[':exclude_id'] = $excludeId;
+            $params[':exclude_id'] = (int)$excludeId;
         }
 
         $stmt = $this->conn->prepare($sql);
@@ -152,7 +181,7 @@ class GradeService
         return ((int)$stmt->fetchColumn()) > 0;
     }
 
-    // [TV3 - SP] Them / Cap nhat diem qua sp_upsert_grade (kiem tra quyen GV & khoa diem)
+    // [TV3 - SP] Them / Cap nhat diem qua sp_upsert_grade (bat buoc cho teacher, kiem tra phan cong theo hoc ky)
     public function upsertGrade($studentId, $subjectId, $semester, $score, $actorRole, $teacherId = null)
     {
         if ($this->conn === null) {
@@ -162,7 +191,7 @@ class GradeService
         $stmt->execute([
             ':sid'   => (int)$studentId,
             ':subid' => (int)$subjectId,
-            ':sem'   => $semester ?: '2025-1',
+            ':sem'   => trim((string)$semester) ?: '2025-1',
             ':score' => (float)$score,
             ':role'  => $actorRole,
             ':tid'   => $teacherId ? (int)$teacherId : null,
@@ -175,7 +204,7 @@ class GradeService
         $this->upsertGrade(
             $grade->getStudentId(),
             $grade->getSubjectId(),
-            '2025-1',
+            $grade->getSemester(),
             $grade->getScore(),
             $_SESSION['user_role'] ?? 'admin',
             $_SESSION['teacher_id'] ?? null
@@ -192,18 +221,19 @@ class GradeService
             $this->upsertGrade(
                 $grade->getStudentId(),
                 $grade->getSubjectId(),
-                '2025-1',
+                $grade->getSemester(),
                 $grade->getScore(),
                 'teacher',
                 $_SESSION['teacher_id'] ?? null
             );
             return;
         }
-        $sql = "UPDATE grades SET student_id = :student_id, subject_id = :subject_id, score = :score WHERE id = :id";
+        $sql  = "UPDATE grades SET student_id = :student_id, subject_id = :subject_id, semester = :semester, score = :score WHERE id = :id";
         $stmt = $this->conn->prepare($sql);
         $stmt->execute([
             ':student_id' => $grade->getStudentId(),
             ':subject_id' => $grade->getSubjectId(),
+            ':semester'   => $grade->getSemester(),
             ':score'      => $grade->getScore(),
             ':id'         => $grade->getId(),
         ]);
@@ -217,7 +247,7 @@ class GradeService
         }
     }
 
-    // [TV3 - Transaction] Nhap diem hang loat qua sp_tx_batch_import_grades (kiem tra phan cong GV theo hoc ky)
+    // [TV3 - Transaction] Nhap diem hang loat qua sp_tx_batch_import_grades
     public function batchImportGrades($subjectId, $semester, $payload, $changedBy, $actorRole = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
@@ -226,7 +256,7 @@ class GradeService
         $stmt = $this->conn->prepare("CALL sp_tx_batch_import_grades(:subid, :sem, :payload, :by, :role, :tid)");
         $stmt->execute([
             ':subid'   => (int)$subjectId,
-            ':sem'     => $semester ?: '2025-1',
+            ':sem'     => trim((string)$semester) ?: '2025-1',
             ':payload' => trim($payload),
             ':by'      => $changedBy,
             ':role'    => $actorRole,
@@ -249,7 +279,7 @@ class GradeService
         $stmt->closeCursor();
     }
 
-    // [TV5 - SP] Bang diem & ho so ca nhan cua dung sinh vien dang dang nhap (Row-level security)
+    // [TV5 - SP] Bang diem & ho so ca nhan cua dung sinh vien dang dang nhap
     public function getStudentPortalData($userId)
     {
         $result = ['transcript' => [], 'profile' => null];
@@ -260,7 +290,7 @@ class GradeService
         $stmt->execute([':uid' => (int)$userId]);
         $result['transcript'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if ($stmt->nextRowset()) {
-            $profile = $stmt->fetch(PDO::FETCH_ASSOC);
+            $profile           = $stmt->fetch(PDO::FETCH_ASSOC);
             $result['profile'] = $profile ?: null;
         }
         $stmt->closeCursor();

@@ -116,8 +116,7 @@ class SubjectController
             try {
                 $subjectService->deleteSubject($id, $_SESSION['user_email'] ?? 'admin');
             } catch (PDOException $e) {
-                // Hien thi thong bao tu Trigger trg_subjects_before_delete (va Transaction da ROLLBACK)
-                $_SESSION['flash_error'] = 'Transaction ROLLBACK — ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể xóa môn học: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
             header('Location: ?controller=subject&action=index');
             exit;

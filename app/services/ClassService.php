@@ -18,7 +18,10 @@ class ClassService
             return [];
         }
 
-        if ($role === 'teacher' && !empty($teacherId)) {
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
             $sql = "SELECT DISTINCT c.*, t.full_name AS advisor_name
                     FROM classes c
                     INNER JOIN teaching_assignments ta ON ta.class_id = c.id

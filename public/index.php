@@ -83,9 +83,7 @@ if ($role === 'student') {
     }
     require_once APP_ROOT . '/app/controllers/ReportController.php';
     $reportController = new ReportController();
-    if ($controller === 'report' && $action === 'testRbac') {
-        $reportController->testRbac();
-    } elseif ($controller === 'report' || $controller === 'home' || empty($controller)) {
+    if ($controller === 'report' || $controller === 'home' || empty($controller)) {
         $reportController->myGrades();
     } else {
         denyAccess('Sinh viên không có quyền truy cập chức năng quản trị!');
@@ -209,9 +207,6 @@ elseif ($controller === 'report') {
         case 'assignTeacher':
             if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được phân công giảng dạy!');
             $c->assignTeacher();
-            break;
-        case 'testRbac':
-            $c->testRbac();
             break;
         default:
             $c->index();
