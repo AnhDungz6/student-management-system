@@ -9,6 +9,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="asset/css/style.css">
+    <link rel="stylesheet" href="asset/css/report.css">
 </head>
 
 <body>
@@ -31,17 +32,12 @@
 
     <div class="main-area">
         <header class="top-header">
-            <div class="d-flex align-items-center gap-3">
-                <h5 class="header-title mb-0">Bảng điểm cá nhân</h5>
-                <span class="badge bg-info-subtle text-info-emphasis border">
-                    <i class="bi bi-shield-lock me-1"></i>DB User: <?= htmlspecialchars($activeDbUser ?? 'db_student') ?>
-                </span>
-            </div>
+            <h5 class="header-title">Bảng điểm cá nhân</h5>
             <div class="header-right">
                 <div class="user-info">
                     <div class="text-end">
                         <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Sinh viên') ?></strong>
-                        <p>Sinh viên (Chỉ đọc)</p>
+                        <p>Sinh viên (Chỉ xem cá nhân)</p>
                     </div>
                     <div class="user-icon"><i class="bi bi-person-fill"></i></div>
                     <a href="?controller=auth&action=logout" class="header-button text-danger text-decoration-none d-flex align-items-center justify-content-center ms-2" title="Đăng xuất" onclick="return confirm('Bạn có chắc chắn muốn đăng xuất?')">
@@ -52,40 +48,57 @@
         </header>
 
         <main class="content">
+            <div class="page-banner">
+                <div class="page-banner-title">
+                    <h2>Kết quả học tập cá nhân</h2>
+                    <p>Dữ liệu được truy xuất bảo mật theo từng dòng (Row-Level Security) chỉ dành riêng cho tài khoản của bạn.</p>
+                </div>
+                <div class="db-pill">
+                    <span class="live-dot"></span>
+                    <i class="bi bi-database-lock"></i>
+                    <span>DB User: <strong><?= htmlspecialchars($activeDbUser ?? 'db_student') ?></strong></span>
+                </div>
+            </div>
+
             <?php if (!empty($flashError)): ?>
-                <div class="alert alert-danger"><?= htmlspecialchars($flashError) ?></div>
+                <div class="alert alert-danger border-0 shadow-sm mb-3" style="border-radius: 12px;"><?= htmlspecialchars($flashError) ?></div>
             <?php endif; ?>
 
             <?php if (!empty($studentInfo)): ?>
-                <div class="row g-3 mb-4">
-                    <div class="col-md-4">
-                        <div class="bg-white border rounded-4 p-3">
-                            <small class="text-muted">SINH VIÊN</small>
-                            <h5 class="fw-bold mb-1"><?= htmlspecialchars($studentInfo['full_name']) ?></h5>
-                            <span class="badge bg-primary-subtle text-primary"><?= htmlspecialchars($studentInfo['student_code']) ?></span>
-                            <span class="badge bg-secondary-subtle text-dark ms-1">Lớp <?= htmlspecialchars($studentInfo['class_code'] ?? '') ?></span>
+                <div class="kpi-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+                    <div class="kpi-card">
+                        <div>
+                            <div class="kpi-label">Sinh viên • <?= htmlspecialchars($studentInfo['class_code'] ?? '') ?></div>
+                            <div class="kpi-value" style="font-size: 19px;"><?= htmlspecialchars($studentInfo['full_name']) ?></div>
+                            <span class="badge-code mt-1"><?= htmlspecialchars($studentInfo['student_code']) ?></span>
                         </div>
+                        <div class="kpi-icon purple"><i class="bi bi-person-vcard-fill"></i></div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="bg-white border rounded-4 p-3">
-                            <small class="text-muted">GPA TÍCH LŨY (fn_calc_student_gpa)</small>
-                            <h3 class="fw-bold text-primary mb-0"><?= htmlspecialchars((string)$studentInfo['gpa']) ?> / 10</h3>
+                    <div class="kpi-card">
+                        <div>
+                            <div class="kpi-label">GPA tích lũy</div>
+                            <div class="kpi-value" style="color: #6d28d9;"><?= htmlspecialchars((string)$studentInfo['gpa']) ?> <small class="fs-6 text-muted">/ 10</small></div>
                         </div>
+                        <div class="kpi-icon green"><i class="bi bi-award-fill"></i></div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="bg-white border rounded-4 p-3">
-                            <small class="text-muted">TÍN CHỈ TÍCH LŨY</small>
-                            <h3 class="fw-bold text-success mb-0"><?= (int)$studentInfo['earned_credits'] ?> tín chỉ</h3>
+                    <div class="kpi-card">
+                        <div>
+                            <div class="kpi-label">Tín chỉ tích lũy</div>
+                            <div class="kpi-value"><?= (int)$studentInfo['earned_credits'] ?> <small class="fs-6 text-muted">TC</small></div>
                         </div>
+                        <div class="kpi-icon blue"><i class="bi bi-journal-bookmark-fill"></i></div>
                     </div>
                 </div>
             <?php endif; ?>
 
-            <div class="bg-white border rounded-4 p-4 mb-4">
-                <h6 class="fw-bold mb-3"><i class="bi bi-table text-primary me-2"></i>Chi tiết điểm học tập (SP: <code>sp_get_student_transcript</code>)</h6>
+            <div class="table-card">
+                <div class="table-card-header">
+                    <h4 class="table-card-title"><i class="bi bi-table text-primary"></i><span>Chi tiết bảng điểm các môn</span></h4>
+                    <span class="sql-tag">SP: sp_get_student_transcript</span>
+                </div>
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light">
+                    <table class="table-custom">
+                        <thead>
                             <tr>
                                 <th>Học kỳ</th>
                                 <th>Mã môn</th>
@@ -100,14 +113,14 @@
                             <?php if (!empty($transcript)): ?>
                                 <?php foreach ($transcript as $row): ?>
                                     <tr>
-                                        <td><?= htmlspecialchars($row['semester']) ?></td>
-                                        <td><code><?= htmlspecialchars($row['subject_code']) ?></code></td>
+                                        <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($row['semester']) ?></span></td>
+                                        <td><span class="badge-code"><?= htmlspecialchars($row['subject_code']) ?></span></td>
                                         <td class="fw-semibold"><?= htmlspecialchars($row['subject_name']) ?></td>
                                         <td class="text-center"><?= (int)$row['credits'] ?></td>
-                                        <td class="text-center fw-bold"><?= htmlspecialchars((string)$row['score']) ?></td>
-                                        <td class="text-center"><span class="badge bg-primary-subtle text-primary"><?= htmlspecialchars($row['letter_grade']) ?></span></td>
+                                        <td class="text-center fw-bold" style="color: #6d28d9;"><?= htmlspecialchars((string)$row['score']) ?></td>
+                                        <td class="text-center"><span class="badge-rank rank-g"><?= htmlspecialchars($row['letter_grade']) ?></span></td>
                                         <td class="text-center">
-                                            <span class="badge <?= $row['result_label'] === 'Đạt' ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' ?>">
+                                            <span class="badge-rank <?= $row['result_label'] === 'Đạt' ? 'rank-xs' : 'rank-y' ?>">
                                                 <?= htmlspecialchars($row['result_label']) ?>
                                             </span>
                                         </td>
@@ -121,23 +134,30 @@
                 </div>
             </div>
 
-            <!-- Demo kiem thu phan quyen RBAC tren tai khoan db_student -->
-            <div class="bg-white border rounded-4 p-4">
-                <h6 class="fw-bold mb-2"><i class="bi bi-shield-exclamation text-danger me-2"></i>Kiểm thử phân quyền MySQL trên tài khoản <code><?= htmlspecialchars($activeDbUser ?? 'db_student') ?></code></h6>
-                <p class="small text-muted">Tài khoản sinh viên chỉ được gọi SP cá nhân <code>sp_get_student_transcript</code>, bị MySQL chặn khi đọc điểm/hồ sơ sinh viên khác (<code>v_grade_details</code>, <code>v_student_overview</code>), đọc <code>users</code>/<code>audit_logs</code> hoặc <code>DELETE</code>:</p>
-                <form method="POST" action="?controller=report&action=testRbac" class="d-flex flex-wrap gap-2 mb-3">
-                    <button type="submit" name="probe" value="read_all_grades" class="btn btn-sm btn-outline-danger">Thử SELECT v_grade_details (xem điểm SV khác)</button>
-                    <button type="submit" name="probe" value="read_all_students" class="btn btn-sm btn-outline-danger">Thử SELECT v_student_overview (xem SV khác)</button>
-                    <button type="submit" name="probe" value="read_users" class="btn btn-sm btn-outline-danger">Thử SELECT bảng users</button>
-                    <button type="submit" name="probe" value="read_audit" class="btn btn-sm btn-outline-danger">Thử SELECT bảng audit_logs</button>
-                    <button type="submit" name="probe" value="delete_grades" class="btn btn-sm btn-outline-danger">Thử DELETE trên grades</button>
-                </form>
-                <?php if (!empty($rbacResult)): ?>
-                    <div class="alert <?= $rbacResult['allowed'] ? 'alert-info' : 'alert-warning' ?> mb-0 small">
-                        <div><strong>SQL:</strong> <code><?= htmlspecialchars($rbacResult['sql']) ?></code></div>
-                        <div class="mt-1"><strong>Kết quả:</strong> <?= htmlspecialchars($rbacResult['message']) ?></div>
-                    </div>
-                <?php endif; ?>
+            <!-- Kiem thu phan quyen RBAC tren tai khoan db_student -->
+            <div class="table-card mb-0">
+                <div class="table-card-header">
+                    <h4 class="table-card-title"><i class="bi bi-shield-exclamation text-danger"></i><span>Kiểm thử bảo mật RBAC trên tài khoản <code><?= htmlspecialchars($activeDbUser ?? 'db_student') ?></code></span></h4>
+                    <span class="sql-tag">Row-Level Security</span>
+                </div>
+                <div class="p-4">
+                    <p class="small text-muted mb-3">Tài khoản sinh viên bị MariaDB chặn khi đọc dữ liệu của sinh viên khác (<code>v_grade_details</code>, <code>v_student_overview</code>), đọc <code>users</code>/<code>audit_logs</code> hoặc <code>DELETE</code>:</p>
+                    <form method="POST" action="?controller=report&action=testRbac" class="d-flex flex-wrap gap-2 mb-3">
+                        <button type="submit" name="probe" value="read_all_grades" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">Thử SELECT v_grade_details (SV khác)</button>
+                        <button type="submit" name="probe" value="read_all_students" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">Thử SELECT v_student_overview (SV khác)</button>
+                        <button type="submit" name="probe" value="read_users" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">Thử SELECT bảng users</button>
+                        <button type="submit" name="probe" value="read_audit" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">Thử SELECT bảng audit_logs</button>
+                        <button type="submit" name="probe" value="delete_grades" class="btn btn-sm btn-outline-danger" style="border-radius: 10px;">Thử DELETE trên grades</button>
+                    </form>
+                    <?php if (!empty($rbacResult)): ?>
+                        <div class="rbac-console">
+                            <div class="sql-line">&gt; <?= htmlspecialchars($rbacResult['sql']) ?></div>
+                            <div class="mt-2 <?= $rbacResult['allowed'] ? 'res-allowed' : 'res-denied' ?>">
+                                <?= htmlspecialchars($rbacResult['message']) ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                </div>
             </div>
         </main>
     </div>

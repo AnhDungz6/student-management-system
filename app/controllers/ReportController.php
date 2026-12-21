@@ -73,7 +73,7 @@ class ReportController
                 $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
-        header('Location: ?controller=report&action=index#transactions');
+        header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
@@ -98,7 +98,7 @@ class ReportController
                 $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
-        header('Location: ?controller=report&action=index#transactions');
+        header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
@@ -123,7 +123,7 @@ class ReportController
                 $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
-        header('Location: ?controller=report&action=index#transactions');
+        header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
@@ -139,7 +139,7 @@ class ReportController
                 $_SESSION['flash_error'] = 'Transaction ROLLBACK: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
-        header('Location: ?controller=report&action=index#transactions');
+        header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
@@ -159,7 +159,7 @@ class ReportController
                 $_SESSION['flash_error'] = 'Lỗi phân công: ' . ($e->errorInfo[2] ?? $e->getMessage());
             }
         }
-        header('Location: ?controller=report&action=index#transactions');
+        header('Location: ?controller=report&action=index#tab-ops');
         exit;
     }
 
@@ -172,7 +172,7 @@ class ReportController
         }
         $target = (($_SESSION['user_role'] ?? '') === 'student')
             ? '?controller=report&action=myGrades'
-            : '?controller=report&action=index#rbac';
+            : '?controller=report&action=index#tab-rbac';
         header('Location: ' . $target);
         exit;
     }
