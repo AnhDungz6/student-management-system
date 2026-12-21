@@ -6,12 +6,14 @@ class StudentController
 {
     public function index()
     {
+        $role           = $_SESSION['user_role'] ?? 'admin';
+        $teacherId      = $_SESSION['teacher_id'] ?? null;
         $studentService = new StudentService();
         $keyword        = trim($_GET['keyword'] ?? '');
         $classId        = (int)($_GET['class_id'] ?? 0);
 
-        $classes = $studentService->getAllClasses();
-        $studentRows = $studentService->searchStudents($keyword, $classId);
+        $classes     = $studentService->getAllClasses();
+        $studentRows = $studentService->searchStudents($keyword, $classId, $role, $teacherId);
 
         // Chuyen ve mang Student de tuong thich view cu, dong thoi giu $studentRows co GPA & tin chi
         $students = [];

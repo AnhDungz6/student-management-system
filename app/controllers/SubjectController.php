@@ -5,9 +5,11 @@ class SubjectController
 {
     public function index()
     {
+        $role           = $_SESSION['user_role'] ?? 'admin';
+        $teacherId      = $_SESSION['teacher_id'] ?? null;
         $subjectService = new SubjectService();
-        $subjects = $subjectService->getAllSubjects();
-        $flashError = $_SESSION['flash_error'] ?? null;
+        $subjects       = $subjectService->getAllSubjects($role, $teacherId);
+        $flashError     = $_SESSION['flash_error'] ?? null;
         unset($_SESSION['flash_error']);
         include APP_ROOT . '/app/views/subject/index.php';
     }

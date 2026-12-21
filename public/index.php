@@ -73,14 +73,22 @@ function denyAccess($message = 'Bạn không có quyền truy cập chức năng
     exit;
 }
 
-// 4. Phan luong cho SINH VIEN (chi xem bang diem ca nhan & test RBAC)
+// 4. Phan luong cho SINH VIEN (chi xem bang diem ca nhan, ho so/doi mat khau & test RBAC)
 if ($role === 'student') {
+    if ($controller === 'profile') {
+        require_once APP_ROOT . '/app/controllers/ProfileController.php';
+        $p = new ProfileController();
+        ($action === 'changePassword' && $_SERVER['REQUEST_METHOD'] === 'POST') ? $p->changePassword() : $p->index();
+        exit;
+    }
     require_once APP_ROOT . '/app/controllers/ReportController.php';
     $reportController = new ReportController();
     if ($controller === 'report' && $action === 'testRbac') {
         $reportController->testRbac();
-    } else {
+    } elseif ($controller === 'report' || $controller === 'home' || empty($controller)) {
         $reportController->myGrades();
+    } else {
+        denyAccess('Sinh viên không có quyền truy cập chức năng quản trị!');
     }
     exit;
 }
@@ -89,6 +97,39 @@ if ($role === 'student') {
 if ($controller === 'home' || empty($controller)) {
     require_once APP_ROOT . '/app/controllers/HomeController.php';
     (new HomeController())->index();
+}
+// --- THONG TIN CA NHAN & DOI MAT KHAU (ADMIN & TEACHER) ---
+elseif ($controller === 'profile') {
+    require_once APP_ROOT . '/app/controllers/ProfileController.php';
+    $p = new ProfileController();
+    ($action === 'changePassword' && $_SERVER['REQUEST_METHOD'] === 'POST') ? $p->changePassword() : $p->index();
+}
+// --- QUAN LY TAI KHOAN (ADMIN ONLY) ---
+elseif ($controller === 'account') {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được quản lý tài khoản hệ thống!');
+    require_once APP_ROOT . '/app/controllers/AccountController.php';
+    $a = new AccountController();
+    if ($action === 'store') {
+        $a->store();
+    } elseif ($action === 'delete') {
+        $a->delete($id);
+    } else {
+        $a->index();
+    }
+}
+// --- QUAN LY LOP HOC (ADMIN CRUD, TEACHER CHI XEM LOP PHU TRACH) ---
+elseif ($controller === 'class') {
+    require_once APP_ROOT . '/app/controllers/ClassController.php';
+    $cl = new ClassController();
+    if ($action === 'store') {
+        if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được thêm lớp học!');
+        $cl->store();
+    } elseif ($action === 'delete') {
+        if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa lớp học!');
+        $cl->delete($id);
+    } else {
+        $cl->index();
+    }
 }
 // --- QUAN LY SINH VIEN ---
 elseif ($controller === 'student' && ($action === 'index' || empty($action))) {

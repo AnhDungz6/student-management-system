@@ -90,4 +90,37 @@ class UserService
             'student_id' => $studentId,
         ];
     }
+
+    // Doi mat khau ca nhan (xac minh mat khau cu, sau do goi SP sp_change_user_password qua dung DB user cua role)
+    public function changePassword($userId, $email, $currentPassword, $newPassword)
+    {
+        if (strlen($newPassword) < 6) {
+            return ['success' => false, 'message' => 'Mật khẩu mới phải có ít nhất 6 ký tự!'];
+        }
+
+        $user = $this->findByEmail($email);
+        if (!$user || !password_verify($currentPassword, $user->getPassword())) {
+            return ['success' => false, 'message' => 'Mật khẩu hiện tại không chính xác!'];
+        }
+
+        $roleDb   = new DbConnection();
+        $roleConn = $roleDb->getConnection();
+        if ($roleConn === null) {
+            return ['success' => false, 'message' => 'Không thể kết nối cơ sở dữ liệu theo vai trò hiện tại!'];
+        }
+
+        try {
+            $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+            $stmt    = $roleConn->prepare("CALL sp_change_user_password(:uid, :hash, :by)");
+            $stmt->execute([
+                ':uid'  => (int)$userId,
+                ':hash' => $newHash,
+                ':by'   => $email,
+            ]);
+            $stmt->closeCursor();
+            return ['success' => true, 'message' => 'Đổi mật khẩu thành công (đã ghi Audit Log)!'];
+        } catch (PDOException $e) {
+            return ['success' => false, 'message' => 'Lỗi đổi mật khẩu: ' . ($e->errorInfo[2] ?? $e->getMessage())];
+        }
+    }
 }

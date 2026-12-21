@@ -49,11 +49,38 @@ class StudentService
         return $students;
     }
 
-    // [TV1 - SP] Tim kiem & loc sinh vien bang Stored Procedure sp_search_students
-    public function searchStudents($keyword = '', $classId = 0)
+    // [TV1 - SP] Tim kiem & loc sinh vien (phan quyen du lieu: teacher chi thay lop phu trach)
+    public function searchStudents($keyword = '', $classId = 0, $role = 'admin', $teacherId = null)
     {
         $rows = [];
         if ($this->conn != null) {
+            if ($role === 'teacher' && !empty($teacherId)) {
+                $kw = trim((string)$keyword);
+                $sql = "SELECT v.*
+                        FROM v_student_overview v
+                        WHERE v.class_id IN (
+                            SELECT DISTINCT ta.class_id
+                            FROM teaching_assignments ta
+                            WHERE ta.teacher_id = :tid
+                        )";
+                $params = [':tid' => (int)$teacherId];
+                if ((int)$classId > 0) {
+                    $sql .= " AND v.class_id = :cid";
+                    $params[':cid'] = (int)$classId;
+                }
+                if ($kw !== '') {
+                    $sql .= " AND (v.student_code LIKE :kw1 OR v.full_name LIKE :kw2 OR v.email LIKE :kw3)";
+                    $like = '%' . $kw . '%';
+                    $params[':kw1'] = $like;
+                    $params[':kw2'] = $like;
+                    $params[':kw3'] = $like;
+                }
+                $sql .= " ORDER BY v.id ASC";
+                $stmt = $this->conn->prepare($sql);
+                $stmt->execute($params);
+                return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+
             $stmt = $this->conn->prepare("CALL sp_search_students(:kw, :cid)");
             $stmt->execute([
                 ':kw'  => trim((string)$keyword),

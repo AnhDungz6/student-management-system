@@ -6,16 +6,18 @@ class GradeController
 {
     public function index()
     {
+        $role           = $_SESSION['user_role'] ?? 'admin';
+        $teacherId      = $_SESSION['teacher_id'] ?? null;
         $gradeService   = new GradeService();
         $subjectService = new SubjectService();
 
         $selectedClass   = trim($_GET['class'] ?? '');
         $selectedSubject = (int)($_GET['subject_id'] ?? 0);
 
-        $classes      = $gradeService->getAllClasses();
-        $subjects     = $subjectService->getAllSubjects();
-        $grades       = $gradeService->getAllGrades($selectedClass, $selectedSubject);
-        $gradeDetails = $gradeService->getGradeDetails($selectedClass, $selectedSubject);
+        $classes      = $gradeService->getAllClasses($role, $teacherId);
+        $subjects     = $subjectService->getAllSubjects($role, $teacherId);
+        $grades       = $gradeService->getAllGrades($selectedClass, $selectedSubject, $role, $teacherId);
+        $gradeDetails = $gradeService->getGradeDetails($selectedClass, $selectedSubject, $role, $teacherId);
 
         include APP_ROOT . '/app/views/grade/index.php';
     }

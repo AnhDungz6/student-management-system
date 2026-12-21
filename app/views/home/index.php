@@ -22,56 +22,7 @@
     <div class="dashboard">
 
         <!-- SIDEBAR -->
-        <aside class="sidebar">
-
-            <!-- Logo -->
-            <a href="?controller=home" class="logo">
-                <div class="logo-icon">
-                    <i class="bi bi-mortarboard"></i>
-                </div>
-
-                <div class="logo-text">
-                    <h4>StudyHub</h4>
-                    <p>ACADEMIC WORKSPACE</p>
-                </div>
-            </a>
-
-            <!-- Menu -->
-            <p class="menu-title">HỆ THỐNG QUẢN LÝ</p>
-
-            <nav class="menu-links">
-
-                <a href="?controller=home" class="menu-link active">
-                    <i class="bi bi-grid"></i>
-                    <span>Trang chủ</span>
-                </a>
-
-                <a href="?controller=student&action=index" class="menu-link">
-                    <i class="bi bi-people"></i>
-                    <span>Quản lý sinh viên</span>
-                </a>
-
-                <a href="?controller=subject&action=index" class="menu-link">
-                    <i class="bi bi-book"></i>
-                    <span>Quản lý môn học</span>
-                </a>
-
-                <a href="?controller=grade&action=index" class="menu-link">
-                    <i class="bi bi-star"></i>
-                    <span>Quản lý điểm</span>
-                </a>
-
-                <a href="?controller=report&action=index" class="menu-link">
-                    <i class="bi bi-database-check"></i>
-                    <span>Báo cáo &amp; HQTCSDL</span>
-                </a>
-
-            </nav>
-
-            <!-- Ho tro -->
-
-
-        </aside>
+        <?php $activeMenu = 'home'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
 
         <!-- KHU VUC NOI DUNG -->

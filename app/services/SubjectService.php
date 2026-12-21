@@ -13,11 +13,22 @@ class SubjectService
         $this->conn = $this->db->getConnection();
     }
 
-    public function getAllSubjects()
+    public function getAllSubjects($role = 'admin', $teacherId = null)
     {
         $subjects = [];
         if ($this->conn != null) {
-            $stmt = $this->conn->query("SELECT * FROM subjects ORDER BY id ASC");
+            if ($role === 'teacher' && !empty($teacherId)) {
+                $stmt = $this->conn->prepare(
+                    "SELECT DISTINCT s.*
+                     FROM subjects s
+                     INNER JOIN teaching_assignments ta ON ta.subject_id = s.id
+                     WHERE ta.teacher_id = :tid
+                     ORDER BY s.id ASC"
+                );
+                $stmt->execute([':tid' => (int)$teacherId]);
+            } else {
+                $stmt = $this->conn->query("SELECT * FROM subjects ORDER BY id ASC");
+            }
             if ($stmt) {
                 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                     $subjects[] = new Subject($row['id'], $row['code'], $row['name'], $row['credits']);

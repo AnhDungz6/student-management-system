@@ -8,6 +8,8 @@ class ReportController
 {
     public function index()
     {
+        $role           = $_SESSION['user_role'] ?? 'admin';
+        $teacherId      = $_SESSION['teacher_id'] ?? null;
         $reportService  = new ReportService();
         $studentService = new StudentService();
         $subjectService = new SubjectService();
@@ -16,14 +18,16 @@ class ReportController
         $selectedSemester = trim($_GET['semester'] ?? '2025-1');
 
         $activeDbUser  = $reportService->getActiveDbUser();
-        $classes       = $reportService->getAllClasses();
-        $teachers      = $reportService->getAllTeachers();
-        $subjects      = $subjectService->getAllSubjects();
-        $students      = $studentService->getAllStudents();
-        $gpaRanking    = $reportService->getGpaRanking($selectedClassId);
-        $classReports  = $reportService->getClassReport($selectedClassId, $selectedSemester);
+        $classes       = $reportService->getAllClasses($role, $teacherId);
+        $teachers      = ($role === 'admin') ? $reportService->getAllTeachers() : [];
+        $subjects      = $subjectService->getAllSubjects($role, $teacherId);
+        $students      = ($role === 'teacher')
+            ? $studentService->searchStudents('', 0, 'teacher', $teacherId)
+            : $studentService->getAllStudents();
+        $gpaRanking    = $reportService->getGpaRanking($selectedClassId, $role, $teacherId);
+        $classReports  = $reportService->getClassReport($selectedClassId, $selectedSemester, $role, $teacherId);
         $subjectStats  = $reportService->getSubjectStatistics();
-        $assignments   = $reportService->getTeachingAssignments();
+        $assignments   = $reportService->getTeachingAssignments($role, $teacherId);
 
         $auditLogs = [];
         if (($_SESSION['user_role'] ?? '') === 'admin') {

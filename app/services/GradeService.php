@@ -13,80 +13,76 @@ class GradeService
         $this->conn = $this->db->getConnection();
     }
 
-    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details
-    public function getAllGrades($className = null, $subjectId = null)
+    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details (teacher chi thay lop & mon phu trach)
+    public function getAllGrades($className = null, $subjectId = null, $role = 'admin', $teacherId = null)
     {
         $grades = [];
-        if ($this->conn != null) {
-            $sql = "SELECT * FROM v_grade_details";
-            $where = [];
-            $params = [];
-
-            if (!empty($className)) {
-                $where[] = "student_class = :class_name";
-                $params[':class_name'] = $className;
-            }
-            if (!empty($subjectId)) {
-                $where[] = "subject_id = :subject_id";
-                $params[':subject_id'] = (int)$subjectId;
-            }
-            if (!empty($where)) {
-                $sql .= " WHERE " . implode(" AND ", $where);
-            }
-            $sql .= " ORDER BY id ASC";
-
-            $stmt = $this->conn->prepare($sql);
-            $stmt->execute($params);
-
-            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                $grades[] = new Grade(
-                    $row['id'],
-                    $row['student_id'],
-                    $row['subject_id'],
-                    $row['score'],
-                    $row['student_code'],
-                    $row['student_name'],
-                    $row['student_class'],
-                    $row['subject_name'],
-                    $row['subject_code'] ?? null
-                );
-            }
+        $rows = $this->getGradeDetails($className, $subjectId, $role, $teacherId);
+        foreach ($rows as $row) {
+            $grades[] = new Grade(
+                $row['id'],
+                $row['student_id'],
+                $row['subject_id'],
+                $row['score'],
+                $row['student_code'],
+                $row['student_name'],
+                $row['student_class'],
+                $row['subject_name'],
+                $row['subject_code'] ?? null
+            );
         }
         return $grades;
     }
 
     // Tra ve mang assoc day du (co letter_grade, result_label, semester, status)
-    public function getGradeDetails($className = null, $subjectId = null)
+    public function getGradeDetails($className = null, $subjectId = null, $role = 'admin', $teacherId = null)
     {
         if ($this->conn == null) {
             return [];
         }
-        $sql = "SELECT * FROM v_grade_details";
+        $sql = "SELECT DISTINCT v.* FROM v_grade_details v";
         $where = [];
         $params = [];
 
+        if ($role === 'teacher' && !empty($teacherId)) {
+            $sql .= " INNER JOIN teaching_assignments ta
+                      ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
+            $where[] = "ta.teacher_id = :tid";
+            $params[':tid'] = (int)$teacherId;
+        }
         if (!empty($className)) {
-            $where[] = "student_class = :class_name";
+            $where[] = "v.student_class = :class_name";
             $params[':class_name'] = $className;
         }
         if (!empty($subjectId)) {
-            $where[] = "subject_id = :subject_id";
+            $where[] = "v.subject_id = :subject_id";
             $params[':subject_id'] = (int)$subjectId;
         }
         if (!empty($where)) {
             $sql .= " WHERE " . implode(" AND ", $where);
         }
-        $sql .= " ORDER BY id ASC";
+        $sql .= " ORDER BY v.id ASC";
 
         $stmt = $this->conn->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function getAllClasses()
+    public function getAllClasses($role = 'admin', $teacherId = null)
     {
         if ($this->conn == null) {
             return [];
+        }
+        if ($role === 'teacher' && !empty($teacherId)) {
+            $stmt = $this->conn->prepare(
+                "SELECT DISTINCT c.class_code
+                 FROM classes c
+                 INNER JOIN teaching_assignments ta ON ta.class_id = c.id
+                 WHERE ta.teacher_id = :tid
+                 ORDER BY c.class_code ASC"
+            );
+            $stmt->execute([':tid' => (int)$teacherId]);
+            return $stmt->fetchAll(PDO::FETCH_COLUMN);
         }
         $stmt = $this->conn->query("SELECT class_code FROM classes ORDER BY class_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];

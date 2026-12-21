@@ -8,14 +8,19 @@ class HomeController
 {
     public function index()
     {
+        $role      = $_SESSION['user_role'] ?? 'admin';
+        $teacherId = $_SESSION['teacher_id'] ?? null;
+
         $studentService = new StudentService();
         $subjectService = new SubjectService();
         $gradeService   = new GradeService();
         $reportService  = new ReportService();
 
-        $students     = $studentService->getAllStudents();
-        $subjects     = $subjectService->getAllSubjects();
-        $grades       = $gradeService->getAllGrades();
+        $students     = ($role === 'teacher')
+            ? $studentService->searchStudents('', 0, 'teacher', $teacherId)
+            : $studentService->getAllStudents();
+        $subjects     = $subjectService->getAllSubjects($role, $teacherId);
+        $grades       = $gradeService->getAllGrades(null, null, $role, $teacherId);
         $activeDbUser = $reportService->getActiveDbUser();
 
         $flashError = $_SESSION['flash_error'] ?? null;

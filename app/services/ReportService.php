@@ -17,11 +17,26 @@ class ReportService
         return $this->db->getActiveDbUser();
     }
 
-    // [TV4 - View] Bang xep hang GPA
-    public function getGpaRanking($classId = 0)
+    // [TV4 - View] Bang xep hang GPA (teacher chi thay lop phu trach)
+    public function getGpaRanking($classId = 0, $role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
+        }
+        if ($role === 'teacher' && !empty($teacherId)) {
+            $sql = "SELECT r.*
+                    FROM v_student_gpa_ranking r
+                    WHERE r.class_id IN (
+                        SELECT DISTINCT ta.class_id FROM teaching_assignments ta WHERE ta.teacher_id = :tid
+                    )";
+            $params = [':tid' => (int)$teacherId];
+            if ($classId > 0) {
+                $sql .= " AND r.class_id = :cid";
+                $params[':cid'] = (int)$classId;
+            }
+            $stmt = $this->conn->prepare($sql);
+            $stmt->execute($params);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         if ($classId > 0) {
             $stmt = $this->conn->prepare("SELECT * FROM v_student_gpa_ranking WHERE class_id = :cid");
@@ -32,8 +47,8 @@ class ReportService
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    // [TV4 - SP] Bao cao tong hop theo lop & hoc ky
-    public function getClassReport($classId = 0, $semester = '2025-1')
+    // [TV4 - SP] Bao cao tong hop theo lop & hoc ky (teacher chi thay lop phu trach)
+    public function getClassReport($classId = 0, $semester = '2025-1', $role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
@@ -45,6 +60,11 @@ class ReportService
         ]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $stmt->closeCursor();
+
+        if ($role === 'teacher' && !empty($teacherId)) {
+            $allowedIds = array_column($this->getAllClasses('teacher', $teacherId), 'id');
+            $rows = array_values(array_filter($rows, fn($r) => in_array($r['class_id'], $allowedIds)));
+        }
         return $rows;
     }
 
@@ -69,10 +89,21 @@ class ReportService
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    public function getAllClasses()
+    public function getAllClasses($role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
+        }
+        if ($role === 'teacher' && !empty($teacherId)) {
+            $stmt = $this->conn->prepare(
+                "SELECT DISTINCT c.*
+                 FROM classes c
+                 INNER JOIN teaching_assignments ta ON ta.class_id = c.id
+                 WHERE ta.teacher_id = :tid
+                 ORDER BY c.class_code ASC"
+            );
+            $stmt->execute([':tid' => (int)$teacherId]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         $stmt = $this->conn->query("SELECT * FROM classes ORDER BY class_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
@@ -87,7 +118,7 @@ class ReportService
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    public function getTeachingAssignments()
+    public function getTeachingAssignments($role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
@@ -98,8 +129,14 @@ class ReportService
                 FROM teaching_assignments ta
                 INNER JOIN teachers t ON t.id = ta.teacher_id
                 INNER JOIN subjects sub ON sub.id = ta.subject_id
-                INNER JOIN classes c ON c.id = ta.class_id
-                ORDER BY ta.semester DESC, c.class_code ASC, sub.code ASC";
+                INNER JOIN classes c ON c.id = ta.class_id";
+        if ($role === 'teacher' && !empty($teacherId)) {
+            $sql .= " WHERE ta.teacher_id = :tid ORDER BY ta.semester DESC, c.class_code ASC, sub.code ASC";
+            $stmt = $this->conn->prepare($sql);
+            $stmt->execute([':tid' => (int)$teacherId]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $sql .= " ORDER BY ta.semester DESC, c.class_code ASC, sub.code ASC";
         $stmt = $this->conn->query($sql);
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }

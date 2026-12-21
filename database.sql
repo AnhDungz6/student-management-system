@@ -600,6 +600,23 @@ BEGIN
     LIMIT 1;
 END$$
 
+-- Thủ tục bảo mật đổi mật khẩu cá nhân (cho phép teacher/student đổi mật khẩu mà không cần quyền UPDATE trực tiếp bảng users)
+DROP PROCEDURE IF EXISTS sp_change_user_password$$
+CREATE PROCEDURE sp_change_user_password(
+    IN p_user_id       INT,
+    IN p_new_pass_hash VARCHAR(255),
+    IN p_changed_by    VARCHAR(100)
+)
+SQL SECURITY DEFINER
+BEGIN
+    UPDATE users
+    SET password = p_new_pass_hash
+    WHERE id = p_user_id;
+
+    INSERT INTO audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+    VALUES ('users', 'CHANGE_PASSWORD', p_user_id, '***', 'PASSWORD_UPDATED', COALESCE(NULLIF(p_changed_by, ''), CURRENT_USER()));
+END$$
+
 DELIMITER ;
 
 -- ============================================================================
@@ -1115,6 +1132,7 @@ GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_search_students TO role_teacher;
 GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_upsert_grade TO role_teacher;
 GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_get_class_report TO role_teacher;
 GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_tx_batch_import_grades TO role_teacher;
+GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_change_user_password TO role_teacher;
 
 -- 4. Phân quyền chặt chẽ cho role_student (Sinh viên - Nguyên tắc quyền tối thiểu)
 --    - KHÔNG được SELECT trên v_grade_details hay v_student_overview (tránh xem dữ liệu SV khác!)
@@ -1125,6 +1143,7 @@ GRANT SELECT ON studyhub_hqtcsdl.v_subject_statistics TO role_student;
 GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_score_to_letter TO role_student;
 GRANT EXECUTE ON FUNCTION  studyhub_hqtcsdl.fn_calc_student_gpa TO role_student;
 GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_get_student_transcript TO role_student;
+GRANT EXECUTE ON PROCEDURE studyhub_hqtcsdl.sp_change_user_password TO role_student;
 
 -- 5. Tạo 3 tài khoản MySQL/MariaDB tương ứng và gán Role mặc định
 CREATE USER IF NOT EXISTS 'db_admin'@'localhost'   IDENTIFIED BY 'Admin@123';

@@ -14,21 +14,7 @@
 
 <body>
 <div class="dashboard">
-    <aside class="sidebar">
-        <a href="?controller=report&action=myGrades" class="logo">
-            <div class="logo-icon"><i class="bi bi-mortarboard"></i></div>
-            <div class="logo-text">
-                <h4>StudyHub</h4>
-                <p>STUDENT PORTAL</p>
-            </div>
-        </a>
-        <p class="menu-title">CỔNG SINH VIÊN</p>
-        <nav class="menu-links">
-            <a href="?controller=report&action=myGrades" class="menu-link active">
-                <i class="bi bi-journal-check"></i><span>Bảng điểm cá nhân</span>
-            </a>
-        </nav>
-    </aside>
+    <?php $activeMenu = 'myGrades'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
     <div class="main-area">
         <header class="top-header">
@@ -91,7 +77,7 @@
                 </div>
             <?php endif; ?>
 
-            <div class="table-card">
+            <div class="table-card" id="my-grades">
                 <div class="table-card-header">
                     <h4 class="table-card-title"><i class="bi bi-table text-primary"></i><span>Chi tiết bảng điểm các môn</span></h4>
                     <span class="sql-tag">SP: sp_get_student_transcript</span>
@@ -135,7 +121,7 @@
             </div>
 
             <!-- Kiem thu phan quyen RBAC tren tai khoan db_student -->
-            <div class="table-card mb-0">
+            <div class="table-card mb-0" id="student-rbac">
                 <div class="table-card-header">
                     <h4 class="table-card-title"><i class="bi bi-shield-exclamation text-danger"></i><span>Kiểm thử bảo mật RBAC trên tài khoản <code><?= htmlspecialchars($activeDbUser ?? 'db_student') ?></code></span></h4>
                     <span class="sql-tag">Row-Level Security</span>
