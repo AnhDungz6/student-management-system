@@ -12,12 +12,7 @@ class ReportService
         $this->conn = $this->db->getConnection();
     }
 
-    public function getActiveDbUser()
-    {
-        return $this->db->getActiveDbUser();
-    }
-
-    // [TV4 - View] Bang xep hang GPA (fail-closed cho teacher)
+    // [TV4 - View] Bang xep hang GPA (co ORDER BY tuong minh de tranh MariaDB bo qua ORDER BY trong View)
     public function getGpaRanking($classId = 0, $role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
@@ -37,45 +32,93 @@ class ReportService
                 $sql .= " AND r.class_id = :cid";
                 $params[':cid'] = (int)$classId;
             }
+            $sql .= " ORDER BY r.gpa DESC, r.earned_credits DESC, r.student_code ASC";
             $stmt = $this->conn->prepare($sql);
             $stmt->execute($params);
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
+
         if ($classId > 0) {
-            $stmt = $this->conn->prepare("SELECT * FROM v_student_gpa_ranking WHERE class_id = :cid");
+            $stmt = $this->conn->prepare(
+                "SELECT * FROM v_student_gpa_ranking WHERE class_id = :cid ORDER BY gpa DESC, earned_credits DESC, student_code ASC"
+            );
             $stmt->execute([':cid' => (int)$classId]);
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
-        $stmt = $this->conn->query("SELECT * FROM v_student_gpa_ranking");
+
+        $stmt = $this->conn->query("SELECT * FROM v_student_gpa_ranking ORDER BY gpa DESC, earned_credits DESC, student_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    // [TV4 - SP] Bao cao tong hop theo lop & hoc ky (fail-closed cho teacher)
+    // [TV4 - SP] Bao cao tong hop theo lop & hoc ky
+    // Teacher chi thong ke cac diem thuoc dung (lop, mon, hoc ky) duoc phan cong!
     public function getClassReport($classId = 0, $semester = '2025-1', $role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             return [];
         }
-        if ($role === 'teacher' && empty($teacherId)) {
-            return [];
+        $semester = trim((string)$semester);
+
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
+            $sql = "SELECT
+                        c.id AS class_id,
+                        c.class_code,
+                        c.class_name,
+                        c.current_students,
+                        c.max_students,
+                        COUNT(DISTINCT g.id) AS total_grade_entries,
+                        COALESCE(ROUND(AVG(g.score), 2), 0.00) AS avg_score,
+                        COALESCE(SUM(CASE WHEN g.score >= 8.00 THEN 1 ELSE 0 END), 0) AS excellent_count,
+                        COALESCE(SUM(CASE WHEN g.score >= 4.00 THEN 1 ELSE 0 END), 0) AS passed_count,
+                        COALESCE(SUM(CASE WHEN g.score < 4.00 THEN 1 ELSE 0 END), 0) AS failed_count
+                    FROM classes c
+                    INNER JOIN (
+                        SELECT DISTINCT class_id
+                        FROM teaching_assignments
+                        WHERE teacher_id = :tid1
+                          AND (:sem1 = '' OR semester = :sem2)
+                    ) tc ON tc.class_id = c.id
+                    LEFT JOIN students s ON s.class_id = c.id
+                    LEFT JOIN grades g ON g.student_id = s.id
+                        AND (:sem3 = '' OR g.semester = :sem4)
+                        AND EXISTS (
+                            SELECT 1 FROM teaching_assignments ta2
+                            WHERE ta2.teacher_id = :tid2
+                              AND ta2.class_id = c.id
+                              AND ta2.subject_id = g.subject_id
+                              AND ta2.semester = g.semester
+                        )
+                    WHERE (:cid1 = 0 OR c.id = :cid2)
+                    GROUP BY c.id, c.class_code, c.class_name, c.current_students, c.max_students
+                    ORDER BY c.class_code ASC";
+            $stmt = $this->conn->prepare($sql);
+            $stmt->execute([
+                ':tid1' => (int)$teacherId,
+                ':tid2' => (int)$teacherId,
+                ':sem1' => $semester,
+                ':sem2' => $semester,
+                ':sem3' => $semester,
+                ':sem4' => $semester,
+                ':cid1' => (int)$classId,
+                ':cid2' => (int)$classId,
+            ]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
 
         $stmt = $this->conn->prepare("CALL sp_get_class_report(:cid, :sem)");
         $stmt->execute([
             ':cid' => (int)$classId,
-            ':sem' => trim((string)$semester),
+            ':sem' => $semester,
         ]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $stmt->closeCursor();
-
-        if ($role === 'teacher') {
-            $allowedIds = array_column($this->getAllClasses('teacher', $teacherId), 'id');
-            $rows = array_values(array_filter($rows, fn($r) => in_array($r['class_id'], $allowedIds)));
-        }
         return $rows;
     }
 
-    // [TV2 - View] Thong ke mon hoc (teacher chi thay cac mon duoc phan cong, fail-closed)
+    // [TV2 - View] Thong ke mon hoc (teacher chi thay cac mon duoc phan cong)
     public function getSubjectStatistics($role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
@@ -102,15 +145,38 @@ class ReportService
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    // [TV5 - View] Nhat ky he thong (chi admin duoc xem)
-    public function getAuditLogs($limit = 30)
+    // [TV5 - View] Nhat ky he thong (co loc theo phan he & tu khoa)
+    public function getAuditLogs($limit = 50, $tableFilter = '', $keyword = '')
     {
         if ($this->conn === null) {
             return [];
         }
-        $limit = max(1, min(100, (int)$limit));
-        $stmt  = $this->conn->query("SELECT * FROM v_audit_log_report LIMIT {$limit}");
-        return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        $limit  = max(1, min(200, (int)$limit));
+        $sql    = "SELECT * FROM v_audit_log_report";
+        $where  = [];
+        $params = [];
+
+        if (trim($tableFilter) !== '') {
+            $where[]        = "table_name = :tbl";
+            $params[':tbl'] = trim($tableFilter);
+        }
+        if (trim($keyword) !== '') {
+            $like           = '%' . trim($keyword) . '%';
+            $where[]        = "(action LIKE :k1 OR old_value LIKE :k2 OR new_value LIKE :k3 OR actor_name LIKE :k4 OR changed_by LIKE :k5)";
+            $params[':k1']  = $like;
+            $params[':k2']  = $like;
+            $params[':k3']  = $like;
+            $params[':k4']  = $like;
+            $params[':k5']  = $like;
+        }
+        if (!empty($where)) {
+            $sql .= " WHERE " . implode(" AND ", $where);
+        }
+        $sql .= " LIMIT {$limit}";
+
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getAllClasses($role = 'admin', $teacherId = null)
@@ -150,9 +216,10 @@ class ReportService
         if ($this->conn === null) {
             return [];
         }
-        $sql = "SELECT ta.id, ta.semester, t.teacher_code, t.full_name AS teacher_name,
-                       sub.code AS subject_code, sub.name AS subject_name,
-                       c.class_code, c.class_name
+        $sql = "SELECT ta.id, ta.semester, ta.teacher_id, ta.subject_id, ta.class_id,
+                       t.teacher_code, t.full_name AS teacher_name,
+                       sub.code AS subject_code, sub.name AS subject_name, sub.credits,
+                       c.class_code, c.class_name, c.current_students
                 FROM teaching_assignments ta
                 INNER JOIN teachers t ON t.id = ta.teacher_id
                 INNER JOIN subjects sub ON sub.id = ta.subject_id
@@ -169,5 +236,14 @@ class ReportService
         $sql .= " ORDER BY ta.semester DESC, c.class_code ASC, sub.code ASC";
         $stmt = $this->conn->query($sql);
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+    }
+
+    public function deleteAssignment($id)
+    {
+        if ($this->conn === null) {
+            throw new RuntimeException('Không thể kết nối CSDL.');
+        }
+        $stmt = $this->conn->prepare("DELETE FROM teaching_assignments WHERE id = :id");
+        $stmt->execute([':id' => (int)$id]);
     }
 }

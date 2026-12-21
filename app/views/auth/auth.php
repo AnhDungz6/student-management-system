@@ -113,12 +113,6 @@
 
     <!-- Bottom Footer Links -->
     <div class="auth-footer">
-        <div class="text-start p-2 rounded-3 bg-light border mb-2" style="font-size: 12px; color: #475569;">
-            <strong>Tài khoản mẫu:</strong><br>
-            • Quản trị viên: <code>admin@studyhub.edu.vn</code> / <code>admin123</code><br>
-            • Giảng viên: <code>gv.minh@studyhub.edu.vn</code> / <code>teacher123</code><br>
-            • Sinh viên: <code>an@studyhub.edu.vn</code> / <code>student123</code>
-        </div>
         <span style="font-size: 13px; color: #64748b;">
             <i class="bi bi-shield-check me-1"></i> Hệ thống Quản lý Đào tạo StudyHub
         </span>

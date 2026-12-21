@@ -1,16 +1,13 @@
 <?php
 require_once APP_ROOT . '/app/services/UserService.php';
 require_once APP_ROOT . '/app/services/GradeService.php';
-require_once APP_ROOT . '/app/services/ReportService.php';
 
 class ProfileController
 {
     public function index()
     {
-        $role         = $_SESSION['user_role'] ?? 'student';
-        $userId       = (int)($_SESSION['user_id'] ?? 0);
-        $reportService = new ReportService();
-        $activeDbUser  = $reportService->getActiveDbUser();
+        $role   = $_SESSION['user_role'] ?? 'student';
+        $userId = (int)($_SESSION['user_id'] ?? 0);
 
         $studentProfile = null;
         if ($role === 'student') {

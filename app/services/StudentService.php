@@ -95,10 +95,24 @@ class StudentService
         return $rows;
     }
 
-    public function getAllClasses()
+    public function getAllClasses($role = 'admin', $teacherId = null)
     {
         if ($this->conn == null) {
             return [];
+        }
+        if ($role === 'teacher') {
+            if (empty($teacherId)) {
+                return [];
+            }
+            $stmt = $this->conn->prepare(
+                "SELECT DISTINCT c.*
+                 FROM classes c
+                 INNER JOIN teaching_assignments ta ON ta.class_id = c.id
+                 WHERE ta.teacher_id = :tid
+                 ORDER BY c.class_code ASC"
+            );
+            $stmt->execute([':tid' => (int)$teacherId]);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         $stmt = $this->conn->query("SELECT * FROM classes ORDER BY class_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];

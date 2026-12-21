@@ -56,35 +56,31 @@ if ($controller === 'logout' || ($controller === 'auth' && $action === 'logout')
     exit;
 }
 
-// Da dang nhap ma vao login -> chuyen huong theo vai tro
+// Da dang nhap ma vao login -> chuyen huong ve trang chu
 if ($controller === 'login' || $controller === 'auth') {
-    header('Location: ' . ($role === 'student' ? '?controller=report&action=myGrades' : '?controller=home'));
+    header('Location: ?controller=home');
     exit;
 }
 
-// Helper tu choi truy cap khi khong du quyen
 function denyAccess($message = 'Bạn không có quyền truy cập chức năng này!')
 {
     $_SESSION['flash_error'] = $message;
-    $target = ($_SESSION['user_role'] ?? '') === 'student'
-        ? '?controller=report&action=myGrades'
-        : '?controller=home';
-    header('Location: ' . $target);
+    header('Location: ?controller=home');
     exit;
 }
 
-// 4. Phan luong cho SINH VIEN (chi xem bang diem ca nhan, ho so/doi mat khau & test RBAC)
+// 4. Phan luong cho SINH VIEN (Tong quan hoc tap, Bang diem ca nhan, Ho so & Doi mat khau)
 if ($role === 'student') {
-    if ($controller === 'profile') {
+    if ($controller === 'home' || empty($controller)) {
+        require_once APP_ROOT . '/app/controllers/HomeController.php';
+        (new HomeController())->index();
+    } elseif ($controller === 'report' && ($action === 'myGrades' || empty($action))) {
+        require_once APP_ROOT . '/app/controllers/ReportController.php';
+        (new ReportController())->myGrades();
+    } elseif ($controller === 'profile') {
         require_once APP_ROOT . '/app/controllers/ProfileController.php';
         $p = new ProfileController();
         ($action === 'changePassword' && $_SERVER['REQUEST_METHOD'] === 'POST') ? $p->changePassword() : $p->index();
-        exit;
-    }
-    require_once APP_ROOT . '/app/controllers/ReportController.php';
-    $reportController = new ReportController();
-    if ($controller === 'report' || $controller === 'home' || empty($controller)) {
-        $reportController->myGrades();
     } else {
         denyAccess('Sinh viên không có quyền truy cập chức năng quản trị!');
     }
@@ -96,7 +92,7 @@ if ($controller === 'home' || empty($controller)) {
     require_once APP_ROOT . '/app/controllers/HomeController.php';
     (new HomeController())->index();
 }
-// --- THONG TIN CA NHAN & DOI MAT KHAU (ADMIN & TEACHER) ---
+// --- THONG TIN CA NHAN & DOI MAT KHAU ---
 elseif ($controller === 'profile') {
     require_once APP_ROOT . '/app/controllers/ProfileController.php';
     $p = new ProfileController();
@@ -129,10 +125,37 @@ elseif ($controller === 'class') {
         $cl->index();
     }
 }
+// --- PHAN CONG GIANG DAY (ADMIN ONLY) ---
+elseif ($controller === 'assignment') {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được quản lý phân công giảng dạy!');
+    require_once APP_ROOT . '/app/controllers/AssignmentController.php';
+    $as = new AssignmentController();
+    if ($action === 'store') {
+        $as->store();
+    } elseif ($action === 'delete') {
+        $as->delete($id);
+    } else {
+        $as->index();
+    }
+}
+// --- NHAT KY HE THONG (ADMIN ONLY) ---
+elseif ($controller === 'audit') {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xem nhật ký hệ thống!');
+    require_once APP_ROOT . '/app/controllers/AuditController.php';
+    (new AuditController())->index();
+}
 // --- QUAN LY SINH VIEN ---
 elseif ($controller === 'student' && ($action === 'index' || empty($action))) {
     require_once APP_ROOT . '/app/controllers/StudentController.php';
     (new StudentController())->index();
+} elseif ($controller === 'student' && $action === 'transferClass') {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chuyển lớp sinh viên!');
+    require_once APP_ROOT . '/app/controllers/StudentController.php';
+    (new StudentController())->transferClass();
+} elseif ($controller === 'student' && $action === 'registerWithAccount') {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được tiếp nhận sinh viên kèm tài khoản!');
+    require_once APP_ROOT . '/app/controllers/StudentController.php';
+    (new StudentController())->registerWithAccount();
 } elseif ($controller === 'addStudent' || ($controller === 'student' && $action === 'add')) {
     if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được thêm sinh viên!');
     require_once APP_ROOT . '/app/controllers/StudentController.php';
@@ -171,6 +194,13 @@ elseif ($controller === 'subject' && ($action === 'index' || empty($action))) {
 elseif ($controller === 'grade' && ($action === 'index' || empty($action))) {
     require_once APP_ROOT . '/app/controllers/GradeController.php';
     (new GradeController())->index();
+} elseif ($controller === 'grade' && $action === 'batchImport') {
+    require_once APP_ROOT . '/app/controllers/GradeController.php';
+    (new GradeController())->batchImport();
+} elseif ($controller === 'grade' && $action === 'lockSemester') {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chốt & khóa điểm học kỳ!');
+    require_once APP_ROOT . '/app/controllers/GradeController.php';
+    (new GradeController())->lockSemester();
 } elseif ($controller === 'addGrade' || ($controller === 'grade' && $action === 'add')) {
     require_once APP_ROOT . '/app/controllers/GradeController.php';
     $c = new GradeController();
@@ -184,34 +214,10 @@ elseif ($controller === 'grade' && ($action === 'index' || empty($action))) {
     require_once APP_ROOT . '/app/controllers/GradeController.php';
     (new GradeController())->delete($id);
 }
-// --- BAO CAO, TRANSACTION & PHAN QUYEN HQTCSDL ---
+// --- THONG KE & BAO CAO ---
 elseif ($controller === 'report') {
     require_once APP_ROOT . '/app/controllers/ReportController.php';
-    $c = new ReportController();
-    switch ($action) {
-        case 'transferClass':
-            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chuyển lớp sinh viên!');
-            $c->transferClass();
-            break;
-        case 'registerStudent':
-            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được đăng ký sinh viên kèm tài khoản!');
-            $c->registerStudent();
-            break;
-        case 'batchImportGrades':
-            $c->batchImportGrades();
-            break;
-        case 'lockSemester':
-            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chốt & khóa điểm học kỳ!');
-            $c->lockSemester();
-            break;
-        case 'assignTeacher':
-            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được phân công giảng dạy!');
-            $c->assignTeacher();
-            break;
-        default:
-            $c->index();
-            break;
-    }
+    (new ReportController())->index();
 } else {
     require_once APP_ROOT . '/app/controllers/HomeController.php';
     (new HomeController())->index();

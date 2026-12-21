@@ -13,11 +13,11 @@ class GradeService
         $this->conn = $this->db->getConnection();
     }
 
-    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details (fail-closed cho teacher)
-    public function getAllGrades($className = null, $subjectId = null, $role = 'admin', $teacherId = null)
+    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details (ho tro loc hoc ky, trang thai, tu khoa)
+    public function getAllGrades($className = null, $subjectId = null, $role = 'admin', $teacherId = null, $semester = null, $status = null, $keyword = null)
     {
         $grades = [];
-        $rows   = $this->getGradeDetails($className, $subjectId, $role, $teacherId);
+        $rows   = $this->getGradeDetails($className, $subjectId, $role, $teacherId, $semester, $status, $keyword);
         foreach ($rows as $row) {
             $grades[] = new Grade(
                 $row['id'],
@@ -36,7 +36,7 @@ class GradeService
         return $grades;
     }
 
-    public function getGradeDetails($className = null, $subjectId = null, $role = 'admin', $teacherId = null)
+    public function getGradeDetails($className = null, $subjectId = null, $role = 'admin', $teacherId = null, $semester = null, $status = null, $keyword = null)
     {
         if ($this->conn == null) {
             return [];
@@ -50,8 +50,8 @@ class GradeService
         $params = [];
 
         if ($role === 'teacher') {
-            $sql    .= " INNER JOIN teaching_assignments ta
-                         ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
+            $sql            .= " INNER JOIN teaching_assignments ta
+                                 ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
             $where[]         = "ta.teacher_id = :tid";
             $params[':tid']  = (int)$teacherId;
         }
@@ -63,6 +63,21 @@ class GradeService
             $where[]               = "v.subject_id = :subject_id";
             $params[':subject_id'] = (int)$subjectId;
         }
+        if (!empty($semester)) {
+            $where[]             = "v.semester = :semester";
+            $params[':semester'] = trim($semester);
+        }
+        if (!empty($status) && in_array($status, ['open', 'locked'], true)) {
+            $where[]           = "v.status = :status";
+            $params[':status'] = $status;
+        }
+        if (!empty($keyword)) {
+            $like          = '%' . trim($keyword) . '%';
+            $where[]       = "(v.student_code LIKE :kw1 OR v.student_name LIKE :kw2 OR v.subject_name LIKE :kw3)";
+            $params[':kw1'] = $like;
+            $params[':kw2'] = $like;
+            $params[':kw3'] = $like;
+        }
         if (!empty($where)) {
             $sql .= " WHERE " . implode(" AND ", $where);
         }
@@ -71,6 +86,19 @@ class GradeService
         $stmt = $this->conn->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function getAvailableSemesters()
+    {
+        if ($this->conn === null) {
+            return ['2025-1'];
+        }
+        $stmt = $this->conn->query("SELECT DISTINCT semester FROM grades ORDER BY semester DESC");
+        $sems = $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
+        if (!in_array('2025-1', $sems, true)) {
+            array_unshift($sems, '2025-1');
+        }
+        return $sems;
     }
 
     public function getAllClasses($role = 'admin', $teacherId = null)

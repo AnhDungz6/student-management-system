@@ -609,8 +609,9 @@ BEGIN
     WHERE student_user_id = p_user_id
     ORDER BY semester DESC, subject_code ASC;
 
-    -- Result Set 2: Hồ sơ tổng quan (GPA, tín chỉ) của đúng sinh viên đó
+    -- Result Set 2: Hồ sơ tổng quan (GPA, tín chỉ, ngày sinh, giới tính) của đúng sinh viên đó
     SELECT id, user_id, student_code, full_name, email, phone,
+           date_of_birth, gender,
            class_id, class_code, class_full_name, total_subjects, earned_credits, gpa
     FROM v_student_overview
     WHERE user_id = p_user_id

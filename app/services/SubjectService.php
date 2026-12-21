@@ -13,24 +13,36 @@ class SubjectService
         $this->conn = $this->db->getConnection();
     }
 
-    public function getAllSubjects($role = 'admin', $teacherId = null)
+    public function getAllSubjects($role = 'admin', $teacherId = null, $keyword = '')
     {
         $subjects = [];
+        $kw       = trim((string)$keyword);
+
         if ($this->conn != null) {
             if ($role === 'teacher') {
                 if (empty($teacherId)) {
                     return [];
                 }
-                $stmt = $this->conn->prepare(
-                    "SELECT DISTINCT s.*
-                     FROM subjects s
-                     INNER JOIN teaching_assignments ta ON ta.subject_id = s.id
-                     WHERE ta.teacher_id = :tid
-                     ORDER BY s.id ASC"
-                );
-                $stmt->execute([':tid' => (int)$teacherId]);
+                $sql = "SELECT DISTINCT s.*
+                        FROM subjects s
+                        INNER JOIN teaching_assignments ta ON ta.subject_id = s.id
+                        WHERE ta.teacher_id = :tid";
+                $params = [':tid' => (int)$teacherId];
+                if ($kw !== '') {
+                    $sql .= " AND (s.code LIKE :kw1 OR s.name LIKE :kw2)";
+                    $params[':kw1'] = '%' . $kw . '%';
+                    $params[':kw2'] = '%' . $kw . '%';
+                }
+                $sql .= " ORDER BY s.id ASC";
+                $stmt = $this->conn->prepare($sql);
+                $stmt->execute($params);
             } else {
-                $stmt = $this->conn->query("SELECT * FROM subjects ORDER BY id ASC");
+                if ($kw !== '') {
+                    $stmt = $this->conn->prepare("SELECT * FROM subjects WHERE code LIKE :kw1 OR name LIKE :kw2 ORDER BY id ASC");
+                    $stmt->execute([':kw1' => '%' . $kw . '%', ':kw2' => '%' . $kw . '%']);
+                } else {
+                    $stmt = $this->conn->query("SELECT * FROM subjects ORDER BY id ASC");
+                }
             }
             if ($stmt) {
                 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {

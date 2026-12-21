@@ -17,21 +17,7 @@
     <?php $activeMenu = 'class'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
     <div class="main-area">
-        <header class="top-header">
-            <h5 class="header-title"><?= $isAdmin ? 'Quản lý lớp học' : 'Lớp học phụ trách' ?></h5>
-            <div class="header-right">
-                <div class="user-info">
-                    <div class="text-end">
-                        <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Người dùng') ?></strong>
-                        <p><?= $isAdmin ? 'Quản trị hệ thống' : 'Giảng viên' ?></p>
-                    </div>
-                    <div class="user-icon"><i class="bi bi-person-fill"></i></div>
-                    <a href="?controller=auth&action=logout" class="header-button text-danger text-decoration-none d-flex align-items-center justify-content-center ms-2" title="Đăng xuất" onclick="return confirm('Bạn có chắc chắn muốn đăng xuất?')">
-                        <i class="bi bi-box-arrow-right fs-5"></i>
-                    </a>
-                </div>
-            </div>
-        </header>
+        <?php $headerTitle = $isAdmin ? 'Quản lý lớp học' : 'Lớp học phụ trách'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
         <main class="content">
             <div class="page-banner">
@@ -39,54 +25,30 @@
                     <h2><?= $isAdmin ? 'Danh mục Lớp học' : 'Các lớp học phụ trách' ?></h2>
                     <p><?= $isAdmin ? 'Theo dõi sĩ số sinh viên, cố vấn học tập và quản lý danh sách các lớp đào tạo.' : 'Danh sách các lớp học bạn được phân công giảng dạy trong học kỳ.' ?></p>
                 </div>
+                <?php if ($isAdmin): ?>
+                    <button type="button" class="btn-purple-solid" data-bs-toggle="modal" data-bs-target="#addClassModal">
+                        <i class="bi bi-plus-circle-fill me-1"></i>Thêm lớp học mới
+                    </button>
+                <?php endif; ?>
             </div>
 
             <?php if (!empty($flashSuccess)): ?>
-                <div class="alert alert-success border-0 shadow-sm mb-3" style="border-radius:12px;"><i class="bi bi-check-circle-fill me-2"></i><?= htmlspecialchars($flashSuccess) ?></div>
+                <div class="alert alert-success alert-dismissible fade show border-0 shadow-sm mb-3" style="border-radius:12px;">
+                    <i class="bi bi-check-circle-fill me-2"></i><?= htmlspecialchars($flashSuccess) ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
             <?php endif; ?>
             <?php if (!empty($flashError)): ?>
-                <div class="alert alert-danger border-0 shadow-sm mb-3" style="border-radius:12px;"><i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($flashError) ?></div>
-            <?php endif; ?>
-
-            <?php if ($isAdmin): ?>
-            <div class="table-card">
-                <div class="table-card-header">
-                    <h4 class="table-card-title"><i class="bi bi-plus-circle-fill text-primary"></i><span>Thêm lớp học mới</span></h4>
+                <div class="alert alert-danger alert-dismissible fade show border-0 shadow-sm mb-3" style="border-radius:12px;">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($flashError) ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                 </div>
-                <div class="p-3">
-                    <form method="POST" action="?controller=class&action=store" class="row g-2 align-items-end">
-                        <div class="col-md-2">
-                            <label class="form-label small fw-semibold mb-1">Mã lớp</label>
-                            <input type="text" name="class_code" class="form-control form-control-sm" style="border-radius:10px; height:38px;" placeholder="CNTT03" required>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold mb-1">Tên lớp</label>
-                            <input type="text" name="class_name" class="form-control form-control-sm" style="border-radius:10px; height:38px;" placeholder="Công nghệ thông tin 03" required>
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-semibold mb-1">Sĩ số tối đa</label>
-                            <input type="number" name="max_students" class="form-control form-control-sm" style="border-radius:10px; height:38px;" value="40" min="1" max="200" required>
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-semibold mb-1">Cố vấn học tập</label>
-                            <select name="advisor_id" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
-                                <option value="0">-- Chưa chọn --</option>
-                                <?php foreach ($teachers as $t): ?>
-                                    <option value="<?= (int)$t['id'] ?>"><?= htmlspecialchars($t['full_name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div class="col-md-2">
-                            <button type="submit" class="btn-purple-solid w-100" style="height:38px;"><i class="bi bi-plus-lg me-1"></i>Thêm lớp</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
             <?php endif; ?>
 
             <div class="table-card mb-0">
                 <div class="table-card-header">
-                    <h4 class="table-card-title"><i class="bi bi-building text-primary"></i><span>Danh sách lớp học (<?= count($classes) ?>)</span></h4>
+                    <h4 class="table-card-title"><i class="bi bi-building text-primary"></i><span>Danh sách lớp học</span></h4>
+                    <span class="badge bg-light text-secondary border"><?= count($classes) ?> lớp</span>
                 </div>
                 <div class="table-responsive">
                     <table class="table-custom">
@@ -96,32 +58,43 @@
                                 <th>Tên lớp</th>
                                 <th>Cố vấn học tập</th>
                                 <th>Sĩ số hiện tại</th>
-                                <?php if ($isAdmin): ?><th class="text-center">Thao tác</th><?php endif; ?>
+                                <th class="text-center">Thao tác</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($classes as $c):
-                                $pct = ((int)$c['max_students'] > 0) ? min(100, round(((int)$c['current_students'] / (int)$c['max_students']) * 100)) : 0;
-                            ?>
-                                <tr>
-                                    <td><span class="badge-code"><?= htmlspecialchars($c['class_code']) ?></span></td>
-                                    <td class="fw-semibold"><?= htmlspecialchars($c['class_name']) ?></td>
-                                    <td><?= htmlspecialchars($c['advisor_name'] ?? 'Chưa phân công') ?></td>
-                                    <td>
-                                        <div class="d-flex align-items-center gap-2">
-                                            <span class="fw-semibold small"><?= (int)$c['current_students'] ?> / <?= (int)$c['max_students'] ?></span>
-                                            <div class="mini-progress" style="min-width:90px;"><div class="mini-progress-bar" style="width:<?= $pct ?>%;"></div></div>
-                                        </div>
-                                    </td>
-                                    <?php if ($isAdmin): ?>
-                                    <td class="text-center">
-                                        <form method="POST" action="?controller=class&action=delete&id=<?= (int)$c['id'] ?>" class="d-inline" onsubmit="return confirm('Xác nhận xóa lớp <?= htmlspecialchars($c['class_code']) ?>?')">
-                                            <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius:8px;"><i class="bi bi-trash3"></i></button>
-                                        </form>
-                                    </td>
-                                    <?php endif; ?>
-                                </tr>
-                            <?php endforeach; ?>
+                            <?php if (!empty($classes)): ?>
+                                <?php foreach ($classes as $c):
+                                    $pct = ((int)$c['max_students'] > 0) ? min(100, round(((int)$c['current_students'] / (int)$c['max_students']) * 100)) : 0;
+                                ?>
+                                    <tr>
+                                        <td><span class="badge-code"><?= htmlspecialchars($c['class_code']) ?></span></td>
+                                        <td class="fw-semibold"><?= htmlspecialchars($c['class_name']) ?></td>
+                                        <td><?= htmlspecialchars($c['advisor_name'] ?? 'Chưa phân công') ?></td>
+                                        <td>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="fw-semibold small"><?= (int)$c['current_students'] ?> / <?= (int)$c['max_students'] ?></span>
+                                                <div class="mini-progress" style="min-width:90px;"><div class="mini-progress-bar" style="width:<?= $pct ?>%;"></div></div>
+                                            </div>
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="d-inline-flex gap-2">
+                                                <a href="?controller=student&action=index&class_id=<?= (int)$c['id'] ?>" class="btn btn-sm btn-outline-primary" style="border-radius:8px; font-size:12.5px;">
+                                                    <i class="bi bi-people me-1"></i>Xem sinh viên
+                                                </a>
+                                                <?php if ($isAdmin): ?>
+                                                <form method="POST" action="?controller=class&action=delete&id=<?= (int)$c['id'] ?>" class="d-inline" onsubmit="return confirm('Xác nhận xóa lớp <?= htmlspecialchars($c['class_code']) ?>?')">
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius:8px;" title="Xóa lớp">
+                                                        <i class="bi bi-trash3"></i>
+                                                    </button>
+                                                </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr><td colspan="5" class="text-center text-muted py-4">Chưa có lớp học nào.</td></tr>
+                            <?php endif; ?>
                         </tbody>
                     </table>
                 </div>
@@ -129,6 +102,51 @@
         </main>
     </div>
 </div>
+
+<?php if ($isAdmin): ?>
+<div class="modal fade" id="addClassModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius:16px;">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold"><i class="bi bi-building-add text-primary me-2"></i>Thêm lớp học mới</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="?controller=class&action=store">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Mã lớp <span class="text-danger">*</span></label>
+                        <input type="text" name="class_code" class="form-control" style="border-radius:10px;" placeholder="CNTT03" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Tên lớp <span class="text-danger">*</span></label>
+                        <input type="text" name="class_name" class="form-control" style="border-radius:10px;" placeholder="Công nghệ thông tin 03" required>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Sĩ số tối đa</label>
+                            <input type="number" name="max_students" class="form-control" style="border-radius:10px;" value="40" min="1" max="200" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Cố vấn học tập</label>
+                            <select name="advisor_id" class="form-select" style="border-radius:10px;">
+                                <option value="0">-- Chưa chọn --</option>
+                                <?php foreach ($teachers as $t): ?>
+                                    <option value="<?= (int)$t['id'] ?>"><?= htmlspecialchars($t['full_name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-light" style="border-radius:10px;" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn-purple-solid">Lưu lớp học</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

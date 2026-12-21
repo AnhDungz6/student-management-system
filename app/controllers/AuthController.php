@@ -53,11 +53,7 @@ class AuthController
             $_SESSION['teacher_id'] = $result['teacher_id'];
             $_SESSION['student_id'] = $result['student_id'];
 
-            if ($result['user']->getRole() === 'student') {
-                header('Location: ?controller=report&action=myGrades');
-            } else {
-                header('Location: ?controller=home');
-            }
+            header('Location: ?controller=home');
             exit;
         } else {
             $error = $result['message'];

@@ -9,216 +9,304 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="asset/css/style.css">
-    <!-- CSS Quan ly Diem -->
     <link rel="stylesheet" href="asset/css/grade.css">
+    <link rel="stylesheet" href="asset/css/report.css">
 </head>
 
 <body>
-    <div class="dashboard">
-        <?php $activeMenu = 'grade'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
+<?php $isAdmin = (($_SESSION['user_role'] ?? '') === 'admin'); ?>
+<div class="dashboard">
+    <?php $activeMenu = 'grade'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
-        <div class="main-area">
-            <header class="top-header">
-                <h5 class="header-title">Quản lý điểm</h5>
-                <div class="header-right">
-                    <div class="user-info">
-                        <div class="text-end">
-                            <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></strong>
-                            <p>Quản trị hệ thống</p>
-                        </div>
-                        <div class="user-icon">
-                            <i class="bi bi-person-fill"></i>
-                        </div>
-                        <a href="?controller=auth&action=logout" class="header-button text-danger text-decoration-none d-flex align-items-center justify-content-center ms-2" title="Đăng xuất" onclick="return confirm('Bạn có chắc chắn muốn đăng xuất?')">
-                            <i class="bi bi-box-arrow-right fs-5"></i>
-                        </a>
-                    </div>
+    <div class="main-area">
+        <?php $headerTitle = 'Quản lý điểm'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
+
+        <main class="content">
+            <div class="page-banner">
+                <div class="page-banner-title">
+                    <h2><?= $isAdmin ? 'Quản lý điểm sinh viên' : 'Quản lý điểm các lớp phụ trách' ?></h2>
+                    <p><?= $isAdmin ? 'Theo dõi, nhập điểm theo học kỳ, nhập điểm hàng loạt và chốt sổ điểm toàn trường.' : 'Nhập điểm từng sinh viên hoặc nhập nhanh theo bảng cho các lớp và môn bạn phụ trách.' ?></p>
                 </div>
-            </header>
-
-            <main class="content">
-                <div class="page-banner">
-                    <div class="page-banner-title">
-                        <h2>Quản lý điểm sinh viên</h2>
-                        <p>Theo dõi điểm số theo sinh viên và môn học</p>
-                    </div>
-                    <a href="?controller=addGrade" class="btn-add-grade">
-                        <i class="bi bi-plus-circle-fill"></i><span>Thêm điểm mới</span>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-semibold px-3" style="border-radius:10px;" data-bs-toggle="modal" data-bs-target="#batchImportModal">
+                        <i class="bi bi-table me-1"></i>Nhập điểm hàng loạt
+                    </button>
+                    <?php if ($isAdmin): ?>
+                    <button type="button" class="btn btn-sm btn-outline-warning fw-semibold px-3" style="border-radius:10px;" data-bs-toggle="modal" data-bs-target="#lockSemesterModal">
+                        <i class="bi bi-lock-fill me-1"></i>Khóa điểm học kỳ
+                    </button>
+                    <?php endif; ?>
+                    <a href="?controller=addGrade" class="btn-purple-solid text-decoration-none">
+                        <i class="bi bi-plus-circle-fill me-1"></i>Thêm điểm
                     </a>
                 </div>
+            </div>
 
-                <!-- Thanh Bo Loc Lop & Mon Hoc -->
-                <div class="filter-card mb-4" style="background: #ffffff; border: 1px solid #eeeeF5; border-radius: 16px; padding: 18px 24px; box-shadow: 0 2px 8px rgba(20, 20, 60, 0.03);">
-                    <form method="GET" action="" class="row g-3 align-items-end">
+            <?php if (!empty($flashSuccess)): ?>
+                <div class="alert alert-success alert-dismissible fade show border-0 shadow-sm mb-3" style="border-radius:12px;">
+                    <i class="bi bi-check-circle-fill me-2"></i><?= htmlspecialchars($flashSuccess) ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            <?php endif; ?>
+            <?php if (!empty($flashError)): ?>
+                <div class="alert alert-danger alert-dismissible fade show border-0 shadow-sm mb-3" style="border-radius:12px;">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($flashError) ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            <?php endif; ?>
+
+            <!-- Thanh Bo Loc: Hoc ky + Lop + Mon hoc + Trang thai + Tim kiem -->
+            <div class="table-card mb-3">
+                <div class="p-3">
+                    <form method="GET" action="" class="row g-2 align-items-end">
                         <input type="hidden" name="controller" value="grade">
                         <input type="hidden" name="action" value="index">
 
-                        <!-- Loc theo Lop -->
-                        <div class="col-md-4 col-sm-6">
-                            <label class="form-label mb-1" style="font-size: 13px; font-weight: 600; color: #475569;">
-                                <i class="bi bi-people-fill text-primary me-1"></i> Lớp học
-                            </label>
-                            <select name="class" class="form-select form-select-sm" style="border-radius: 10px; height: 40px; font-size: 13.5px; border-color: #e2e8f0;">
-                                <option value="">-- Tất cả các lớp --</option>
-                                <?php if (!empty($classes)): ?>
-                                    <?php foreach ($classes as $c): ?>
-                                        <option value="<?= htmlspecialchars($c) ?>" <?= ($selectedClass ?? '') === $c ? 'selected' : '' ?>>
-                                            Lớp <?= htmlspecialchars($c) ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
+                        <div class="col-md-2 col-sm-6">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Học kỳ</label>
+                            <select name="semester" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
+                                <option value="">-- Tất cả --</option>
+                                <?php foreach ($semesters as $sem): ?>
+                                    <option value="<?= htmlspecialchars($sem) ?>" <?= ($selectedSemester ?? '') === $sem ? 'selected' : '' ?>><?= htmlspecialchars($sem) ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
 
-                        <!-- Loc theo Mon hoc -->
-                        <div class="col-md-4 col-sm-6">
-                            <label class="form-label mb-1" style="font-size: 13px; font-weight: 600; color: #475569;">
-                                <i class="bi bi-book-fill text-primary me-1"></i> Môn học
-                            </label>
-                            <select name="subject_id" class="form-select form-select-sm" style="border-radius: 10px; height: 40px; font-size: 13.5px; border-color: #e2e8f0;">
-                                <option value="0">-- Tất cả các môn học --</option>
-                                <?php if (!empty($subjects)): ?>
-                                    <?php foreach ($subjects as $s): ?>
-                                        <option value="<?= $s->getId() ?>" <?= ($selectedSubject ?? 0) == $s->getId() ? 'selected' : '' ?>>
-                                            <?= htmlspecialchars($s->getName()) ?> (<?= htmlspecialchars($s->getCode()) ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
+                        <div class="col-md-2 col-sm-6">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Lớp học</label>
+                            <select name="class" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
+                                <option value="">-- Tất cả --</option>
+                                <?php foreach ($classes as $c): ?>
+                                    <option value="<?= htmlspecialchars($c) ?>" <?= ($selectedClass ?? '') === $c ? 'selected' : '' ?>><?= htmlspecialchars($c) ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
 
-                        <!-- Nut thao tac -->
-                        <div class="col-md-4 col-sm-12 d-flex gap-2">
-                            <button type="submit" class="btn btn-purple d-flex align-items-center justify-content-center" style="height: 40px; border-radius: 10px; padding: 0 20px; font-size: 13.5px;">
-                                <i class="bi bi-funnel-fill me-1"></i> Lọc dữ liệu
-                            </button>
+                        <div class="col-md-3 col-sm-6">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Môn học</label>
+                            <select name="subject_id" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
+                                <option value="0">-- Tất cả môn học --</option>
+                                <?php foreach ($subjects as $s): ?>
+                                    <option value="<?= (int)$s->getId() ?>" <?= ($selectedSubject ?? 0) == $s->getId() ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($s->getCode() . ' — ' . $s->getName()) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
 
-                            <?php if (!empty($selectedClass) || !empty($selectedSubject)): ?>
-                                <a href="?controller=grade&action=index" class="btn btn-light-purple d-flex align-items-center justify-content-center" style="height: 40px; border-radius: 10px; padding: 0 16px; font-size: 13.5px;" title="Xóa bộ lọc">
-                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Đặt lại
-                                </a>
-                            <?php endif; ?>
+                        <div class="col-md-2 col-sm-6">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Trạng thái</label>
+                            <select name="status" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
+                                <option value="">-- Tất cả --</option>
+                                <option value="open" <?= ($selectedStatus ?? '') === 'open' ? 'selected' : '' ?>>Đang mở</option>
+                                <option value="locked" <?= ($selectedStatus ?? '') === 'locked' ? 'selected' : '' ?>>Đã khóa</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Tìm kiếm</label>
+                            <div class="d-flex gap-1">
+                                <input type="text" name="keyword" class="form-control form-control-sm" style="border-radius:10px; height:38px;"
+                                       value="<?= htmlspecialchars($keyword ?? '') ?>" placeholder="Mã SV, họ tên...">
+                                <button type="submit" class="btn-purple-solid px-3" style="height:38px;" title="Lọc"><i class="bi bi-search"></i></button>
+                                <?php if (!empty($selectedClass) || !empty($selectedSubject) || !empty($selectedSemester) || !empty($selectedStatus) || !empty($keyword)): ?>
+                                    <a href="?controller=grade&action=index" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center" style="border-radius:10px; height:38px;" title="Đặt lại"><i class="bi bi-arrow-counterclockwise"></i></a>
+                                <?php endif; ?>
+                            </div>
                         </div>
                     </form>
+                </div>
+            </div>
 
-                    <?php if (!empty($selectedClass) || !empty($selectedSubject)): ?>
-                        <div class="mt-2 pt-2 border-top d-flex align-items-center gap-2" style="font-size: 12.5px; color: #64748b;">
-                            <i class="bi bi-info-circle text-primary"></i>
-                            <span>
-                                Đang lọc: 
-                                <strong><?= !empty($selectedClass) ? 'Lớp ' . htmlspecialchars($selectedClass) : 'Mọi lớp' ?></strong> 
-                                • 
-                                <strong>
-                                    <?php
-                                        $subName = 'Mọi môn';
-                                        if (!empty($selectedSubject) && !empty($subjects)) {
-                                            foreach ($subjects as $sb) {
-                                                if ($sb->getId() == $selectedSubject) {
-                                                    $subName = 'Môn ' . $sb->getName();
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                        echo htmlspecialchars($subName);
-                                    ?>
-                                </strong>
-                                (Tìm thấy <strong><?= count($grades) ?></strong> kết quả)
-                            </span>
-                        </div>
-                    <?php endif; ?>
+            <!-- Bang danh sach diem -->
+            <div class="table-card mb-0">
+                <div class="table-card-header">
+                    <h4 class="table-card-title"><i class="bi bi-journal-check text-primary"></i><span>Danh sách điểm</span></h4>
+                    <span class="badge bg-light text-secondary border"><?= count($gradeDetails) ?> bản ghi</span>
                 </div>
 
-                <div class="table-card">
-                    <div class="table-card-header">
-                        <h4 class="table-card-title">
-                            <i class="bi bi-journal-check text-primary"></i>
-                            <span>Danh sách điểm</span>
-                            <span class="badge-count"><?= !empty($grades) ? count($grades) : 0 ?> điểm</span>
-                        </h4>
-                    </div>
-
-                    <div class="table-responsive">
-                        <table class="table-custom">
-                            <thead>
-                                <tr>
-                                    <th style="width: 75px; text-align: center;">ID</th>
-                                    <th style="width: 140px;">Mã sinh viên</th>
-                                    <th>Họ tên</th>
-                                    <th style="width: 130px;">Lớp</th>
-                                    <th>Môn học</th>
-                                    <th style="width: 95px; text-align: center;">Học kỳ</th>
-                                    <th style="width: 100px; text-align: center;">Điểm</th>
-                                    <th style="width: 110px; text-align: center;">Thao tác</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (!empty($grades)): ?>
-                                    <?php foreach ($grades as $grade): ?>
-                                        <tr>
-                                            <td style="text-align: center; color: #64748b; font-weight: 600;">
-                                                #<?= htmlspecialchars((string)$grade->getId()); ?>
-                                            </td>
-                                            <td>
-                                                <span class="badge-code"><?= htmlspecialchars((string)$grade->getStudentCode()); ?></span>
-                                            </td>
-                                            <td style="font-weight: 600; color: #0f172a;">
-                                                <?= htmlspecialchars((string)$grade->getName()); ?>
-                                            </td>
-                                            <td><?= htmlspecialchars((string)$grade->getClassName()); ?></td>
-                                            <td><?= htmlspecialchars((string)$grade->getSubjectName()); ?></td>
-                                            <td style="text-align: center;"><span class="badge bg-light text-dark border"><?= htmlspecialchars((string)$grade->getSemester()); ?></span></td>
-                                            <td style="text-align: center;">
-                                                <span class="badge-grade"><?= htmlspecialchars((string)$grade->getScore()); ?></span>
-                                            </td>
-                                            <td style="text-align: center;">
-                                                <div class="d-inline-flex gap-2">
-                                                    <a href="?controller=editGrade&id=<?= urlencode((string)$grade->getId()); ?>" class="btn-action-edit" title="Chỉnh sửa điểm">
+                <div class="table-responsive">
+                    <table class="table-custom">
+                        <thead>
+                            <tr>
+                                <th>Mã SV</th>
+                                <th>Họ và tên</th>
+                                <th>Lớp</th>
+                                <th>Môn học</th>
+                                <th class="text-center">Học kỳ</th>
+                                <th class="text-center">Điểm</th>
+                                <th class="text-center">Điểm chữ</th>
+                                <th class="text-center">Trạng thái</th>
+                                <th class="text-center">Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (!empty($gradeDetails)): ?>
+                                <?php foreach ($gradeDetails as $g):
+                                    $isLocked = (($g['status'] ?? 'open') === 'locked');
+                                ?>
+                                    <tr>
+                                        <td><span class="badge-code"><?= htmlspecialchars($g['student_code']) ?></span></td>
+                                        <td class="fw-semibold"><?= htmlspecialchars($g['student_name']) ?></td>
+                                        <td><?= htmlspecialchars($g['student_class'] ?? '') ?></td>
+                                        <td>
+                                            <span class="fw-semibold"><?= htmlspecialchars($g['subject_name']) ?></span>
+                                            <small class="text-muted d-block"><?= htmlspecialchars($g['subject_code'] ?? '') ?></small>
+                                        </td>
+                                        <td class="text-center"><span class="badge bg-light text-dark border"><?= htmlspecialchars($g['semester']) ?></span></td>
+                                        <td class="text-center fw-bold" style="color:#6d28d9;"><?= htmlspecialchars((string)$g['score']) ?></td>
+                                        <td class="text-center"><span class="badge-rank rank-g"><?= htmlspecialchars($g['letter_grade']) ?></span></td>
+                                        <td class="text-center">
+                                            <?php if ($isLocked): ?>
+                                                <span class="badge-rank rank-y"><i class="bi bi-lock-fill me-1"></i>Đã khóa</span>
+                                            <?php else: ?>
+                                                <span class="badge-rank rank-xs"><i class="bi bi-unlock-fill me-1"></i>Đang mở</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="d-inline-flex gap-2">
+                                                <?php if (!$isLocked): ?>
+                                                    <a href="?controller=editGrade&id=<?= (int)$g['id'] ?>" class="btn-action-edit" title="Chỉnh sửa điểm">
                                                         <i class="bi bi-pencil-square"></i>
                                                     </a>
-                                                    <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
-                                                    <a href="?controller=deleteGrade&id=<?= urlencode((string)$grade->getId()); ?>" class="btn-action-delete" title="Xóa điểm">
-                                                        <i class="bi bi-trash3"></i>
-                                                    </a>
-                                                    <?php endif; ?>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php else: ?>
-                                    <tr>
-                                        <td colspan="8">
-                                            <div class="empty-table-state">
-                                                <div class="empty-table-icon"><i class="bi bi-journal-x"></i></div>
-                                                <?php if (!empty($selectedClass) || !empty($selectedSubject)): ?>
-                                                    <h5 style="font-weight: 700; color: #1e293b; margin-bottom: 6px;">Không tìm thấy kết quả phù hợp</h5>
-                                                    <p style="color: #64748b; font-size: 13.5px; max-width: 420px; margin: 0 auto 18px;">
-                                                        Không có bản ghi điểm nào thỏa mãn điều kiện lọc. Hãy thử chọn lớp hoặc môn học khác.
-                                                    </p>
-                                                    <a href="?controller=grade&action=index" class="btn btn-light-purple" style="font-size: 13px;">
-                                                        <i class="bi bi-arrow-counterclockwise me-1"></i> Xóa bộ lọc
-                                                    </a>
                                                 <?php else: ?>
-                                                    <h5 style="font-weight: 700; color: #1e293b; margin-bottom: 6px;">Chưa có điểm nào</h5>
-                                                    <p style="color: #64748b; font-size: 13.5px; max-width: 420px; margin: 0 auto 18px;">
-                                                        Hiện tại chưa có điểm trong cơ sở dữ liệu. Hãy thêm điểm đầu tiên để bắt đầu quản lý.
-                                                    </p>
-                                                    <a href="?controller=addGrade" class="btn-add-grade">
-                                                        <i class="bi bi-plus-circle-fill"></i><span>Thêm điểm ngay</span>
+                                                    <span class="btn btn-sm btn-light text-muted disabled" style="border-radius:10px;" title="Điểm đã khóa"><i class="bi bi-lock"></i></span>
+                                                <?php endif; ?>
+                                                <?php if ($isAdmin): ?>
+                                                    <a href="?controller=deleteGrade&id=<?= (int)$g['id'] ?>" class="btn-action-delete" title="Xóa điểm">
+                                                        <i class="bi bi-trash3"></i>
                                                     </a>
                                                 <?php endif; ?>
                                             </div>
                                         </td>
                                     </tr>
-                                <?php endif; ?>
-                            </tbody>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr><td colspan="9" class="text-center text-muted py-4">Không tìm thấy bản ghi điểm nào phù hợp.</td></tr>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- MODAL NHAP DIEM HANG LOAT DANG BANG -->
+<div class="modal fade" id="batchImportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius:16px;">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold"><i class="bi bi-table text-primary me-2"></i>Nhập điểm hàng loạt theo lớp</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="?controller=grade&action=batchImport">
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Chọn lớp học</label>
+                            <select id="batchClassSelect" class="form-select form-select-sm" style="border-radius:10px; height:38px;" required>
+                                <?php foreach ($classes as $c): ?>
+                                    <option value="<?= htmlspecialchars($c) ?>" <?= ($selectedClass === $c) ? 'selected' : '' ?>><?= htmlspecialchars($c) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small fw-semibold">Môn học</label>
+                            <select name="subject_id" class="form-select form-select-sm" style="border-radius:10px; height:38px;" required>
+                                <?php foreach ($subjects as $sub): ?>
+                                    <option value="<?= (int)$sub->getId() ?>" <?= ($selectedSubject == $sub->getId()) ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($sub->getCode() . ' — ' . $sub->getName()) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Học kỳ</label>
+                            <input type="text" name="semester" class="form-control form-control-sm" style="border-radius:10px; height:38px;" value="<?= htmlspecialchars($selectedSemester ?: '2025-1') ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive border rounded-3" style="max-height:320px; overflow-y:auto;">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width:130px;">Mã SV</th>
+                                    <th>Họ và tên</th>
+                                    <th style="width:160px;">Điểm (0 – 10)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="batchStudentTableBody"></tbody>
                         </table>
                     </div>
+                    <small class="text-muted d-block mt-2">
+                        <i class="bi bi-info-circle me-1"></i>Để trống ô điểm nếu chưa muốn cập nhật sinh viên đó. Nếu có bất kỳ điểm nào ngoài khoảng 0–10 hoặc không hợp lệ, toàn bộ lượt nhập sẽ được hủy an toàn.
+                    </small>
                 </div>
-            </main>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-light" style="border-radius:10px;" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn-purple-solid"><i class="bi bi-save2 me-1"></i>Lưu toàn bộ bảng điểm</button>
+                </div>
+            </form>
         </div>
     </div>
+</div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<?php if ($isAdmin): ?>
+<!-- MODAL KHOA DIEM HOC KY -->
+<div class="modal fade" id="lockSemesterModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius:16px;">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold"><i class="bi bi-lock-fill text-warning me-2"></i>Chốt &amp; Khóa điểm học kỳ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="?controller=grade&action=lockSemester">
+                <div class="modal-body">
+                    <p class="small text-muted">Sau khi chốt sổ điểm, toàn bộ bản ghi điểm thuộc học kỳ được chọn sẽ chuyển sang trạng thái <strong>Đã khóa</strong> và không thể chỉnh sửa.</p>
+                    <label class="form-label small fw-semibold">Chọn học kỳ cần chốt</label>
+                    <input type="text" name="semester" class="form-control" style="border-radius:10px;" value="2025-1" required>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-light" style="border-radius:10px;" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-warning fw-semibold" style="border-radius:10px;" onclick="return confirm('Xác nhận khóa toàn bộ điểm học kỳ này?')">Xác nhận khóa</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const studentsByClass = <?= json_encode($studentsByClass, JSON_UNESCAPED_UNICODE) ?>;
+    const batchClassSelect = document.getElementById('batchClassSelect');
+    const batchBody = document.getElementById('batchStudentTableBody');
+
+    function renderBatchStudents() {
+        if (!batchClassSelect || !batchBody) return;
+        const cls = batchClassSelect.value;
+        const list = studentsByClass[cls] || [];
+        if (list.length === 0) {
+            batchBody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-3">Lớp này chưa có sinh viên nào.</td></tr>';
+            return;
+        }
+        batchBody.innerHTML = list.map(sv => `
+            <tr>
+                <td><span class="badge-code">${sv.code}</span></td>
+                <td class="fw-semibold">${sv.name}</td>
+                <td>
+                    <input type="number" name="scores[${sv.code}]" class="form-control form-control-sm"
+                           style="border-radius:8px;" min="0" max="10" step="0.01" placeholder="Nhập điểm...">
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    if (batchClassSelect) {
+        batchClassSelect.addEventListener('change', renderBatchStudents);
+        renderBatchStudents();
+    }
+</script>
 </body>
-
 </html>

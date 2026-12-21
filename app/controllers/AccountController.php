@@ -6,7 +6,9 @@ class AccountController
     public function index()
     {
         $service      = new AccountService();
-        $users        = $service->getAllUsers();
+        $keyword      = trim($_GET['keyword'] ?? '');
+        $roleFilter   = trim($_GET['role'] ?? '');
+        $users        = $service->getAllUsers($keyword, $roleFilter);
         $classes      = $service->getAllClasses();
         $flashSuccess = $_SESSION['flash_success'] ?? null;
         $flashError   = $_SESSION['flash_error'] ?? null;

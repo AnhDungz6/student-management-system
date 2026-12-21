@@ -17,64 +17,59 @@
     <?php $activeMenu = 'myGrades'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
     <div class="main-area">
-        <header class="top-header">
-            <h5 class="header-title">Tổng quan học tập</h5>
-            <div class="header-right">
-                <div class="user-info">
-                    <div class="text-end">
-                        <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Sinh viên') ?></strong>
-                        <p>Sinh viên</p>
-                    </div>
-                    <div class="user-icon"><i class="bi bi-person-fill"></i></div>
-                    <a href="?controller=auth&action=logout" class="header-button text-danger text-decoration-none d-flex align-items-center justify-content-center ms-2" title="Đăng xuất" onclick="return confirm('Bạn có chắc chắn muốn đăng xuất?')">
-                        <i class="bi bi-box-arrow-right fs-5"></i>
-                    </a>
-                </div>
-            </div>
-        </header>
+        <?php $headerTitle = 'Bảng điểm cá nhân'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
         <main class="content">
             <div class="page-banner">
                 <div class="page-banner-title">
-                    <h2>Kết quả học tập cá nhân</h2>
-                    <p>Theo dõi tiến độ tín chỉ, điểm trung bình tích lũy (GPA) và bảng điểm chi tiết từng môn học của bạn.</p>
+                    <h2>Bảng điểm cá nhân</h2>
+                    <p>Tra cứu điểm từng môn học, điểm chữ, tín chỉ đạt và trạng thái chốt sổ theo từng học kỳ.</p>
                 </div>
+                <form method="GET" action="" class="d-flex align-items-center gap-2">
+                    <input type="hidden" name="controller" value="report">
+                    <input type="hidden" name="action" value="myGrades">
+                    <select name="semester" class="form-select form-select-sm" style="border-radius:10px; height:38px; min-width:160px;" onchange="this.form.submit()">
+                        <option value="">-- Tất cả học kỳ --</option>
+                        <?php foreach ($semesters as $sem): ?>
+                            <option value="<?= htmlspecialchars($sem) ?>" <?= ($selectedSemester === $sem) ? 'selected' : '' ?>>Học kỳ <?= htmlspecialchars($sem) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </form>
             </div>
 
             <?php if (!empty($flashError)): ?>
                 <div class="alert alert-danger border-0 shadow-sm mb-3" style="border-radius: 12px;"><?= htmlspecialchars($flashError) ?></div>
             <?php endif; ?>
 
-            <?php if (!empty($studentInfo)): ?>
-                <div class="kpi-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
-                    <div class="kpi-card">
-                        <div>
-                            <div class="kpi-label">Sinh viên • <?= htmlspecialchars($studentInfo['class_code'] ?? '') ?></div>
-                            <div class="kpi-value" style="font-size: 19px;"><?= htmlspecialchars($studentInfo['full_name']) ?></div>
-                            <span class="badge-code mt-1"><?= htmlspecialchars($studentInfo['student_code']) ?></span>
-                        </div>
-                        <div class="kpi-icon purple"><i class="bi bi-person-vcard-fill"></i></div>
+            <!-- 3 The tom tat theo hoc ky dang chon -->
+            <div class="kpi-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+                <div class="kpi-card">
+                    <div>
+                        <div class="kpi-label"><?= $selectedSemester !== '' ? "GPA học kỳ {$selectedSemester}" : 'GPA tích lũy' ?></div>
+                        <div class="kpi-value" style="color: #6d28d9;"><?= number_format($filteredGpa, 2) ?> <small class="fs-6 text-muted">/ 10</small></div>
                     </div>
-                    <div class="kpi-card">
-                        <div>
-                            <div class="kpi-label">GPA tích lũy</div>
-                            <div class="kpi-value" style="color: #6d28d9;"><?= htmlspecialchars((string)$studentInfo['gpa']) ?> <small class="fs-6 text-muted">/ 10</small></div>
-                        </div>
-                        <div class="kpi-icon green"><i class="bi bi-award-fill"></i></div>
-                    </div>
-                    <div class="kpi-card">
-                        <div>
-                            <div class="kpi-label">Tín chỉ tích lũy</div>
-                            <div class="kpi-value"><?= (int)$studentInfo['earned_credits'] ?> <small class="fs-6 text-muted">TC</small></div>
-                        </div>
-                        <div class="kpi-icon blue"><i class="bi bi-journal-bookmark-fill"></i></div>
-                    </div>
+                    <div class="kpi-icon purple"><i class="bi bi-award-fill"></i></div>
                 </div>
-            <?php endif; ?>
+                <div class="kpi-card">
+                    <div>
+                        <div class="kpi-label">Tổng tín chỉ đạt</div>
+                        <div class="kpi-value"><?= (int)$passedCredits ?> <small class="fs-6 text-muted">/ <?= (int)$totalCredits ?> TC</small></div>
+                    </div>
+                    <div class="kpi-icon green"><i class="bi bi-journal-check"></i></div>
+                </div>
+                <div class="kpi-card">
+                    <div>
+                        <div class="kpi-label">Số môn học</div>
+                        <div class="kpi-value"><?= count($transcript) ?> <small class="fs-6 text-muted">môn</small></div>
+                    </div>
+                    <div class="kpi-icon blue"><i class="bi bi-book-fill"></i></div>
+                </div>
+            </div>
 
-            <div class="table-card mb-0" id="my-grades">
+            <!-- Bang diem chi tiet -->
+            <div class="table-card mb-0">
                 <div class="table-card-header">
-                    <h4 class="table-card-title"><i class="bi bi-table text-primary"></i><span>Chi tiết bảng điểm các môn</span></h4>
+                    <h4 class="table-card-title"><i class="bi bi-table text-primary"></i><span>Chi tiết điểm học tập</span></h4>
                     <span class="badge bg-light text-secondary border"><?= count($transcript) ?> môn học</span>
                 </div>
                 <div class="table-responsive">
@@ -88,11 +83,14 @@
                                 <th class="text-center">Điểm số</th>
                                 <th class="text-center">Điểm chữ</th>
                                 <th class="text-center">Kết quả</th>
+                                <th class="text-center">Trạng thái</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (!empty($transcript)): ?>
-                                <?php foreach ($transcript as $row): ?>
+                                <?php foreach ($transcript as $row):
+                                    $isLocked = (($row['status'] ?? 'open') === 'locked');
+                                ?>
                                     <tr>
                                         <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($row['semester']) ?></span></td>
                                         <td><span class="badge-code"><?= htmlspecialchars($row['subject_code']) ?></span></td>
@@ -105,10 +103,17 @@
                                                 <?= htmlspecialchars($row['result_label']) ?>
                                             </span>
                                         </td>
+                                        <td class="text-center">
+                                            <?php if ($isLocked): ?>
+                                                <span class="badge-rank rank-tb"><i class="bi bi-lock-fill me-1"></i>Đã chốt</span>
+                                            <?php else: ?>
+                                                <span class="badge-rank rank-k"><i class="bi bi-unlock-fill me-1"></i>Chưa chốt</span>
+                                            <?php endif; ?>
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php else: ?>
-                                <tr><td colspan="7" class="text-center text-muted py-4">Chưa có bản ghi điểm nào.</td></tr>
+                                <tr><td colspan="8" class="text-center text-muted py-4">Chưa có bản ghi điểm nào trong học kỳ này.</td></tr>
                             <?php endif; ?>
                         </tbody>
                     </table>

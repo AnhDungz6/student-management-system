@@ -12,7 +12,7 @@ class AccountService
         $this->conn = $this->db->getConnection();
     }
 
-    public function getAllUsers()
+    public function getAllUsers($keyword = '', $roleFilter = '')
     {
         if ($this->conn === null) {
             return [];
@@ -21,10 +21,30 @@ class AccountService
                        t.teacher_code, s.student_code
                 FROM users u
                 LEFT JOIN teachers t ON t.user_id = u.id
-                LEFT JOIN students s ON s.user_id = u.id
-                ORDER BY FIELD(u.role, 'admin', 'teacher', 'student'), u.id ASC";
-        $stmt = $this->conn->query($sql);
-        return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+                LEFT JOIN students s ON s.user_id = u.id";
+        $where  = [];
+        $params = [];
+
+        if (trim($roleFilter) !== '' && in_array($roleFilter, ['admin', 'teacher', 'student'], true)) {
+            $where[]         = "u.role = :role";
+            $params[':role'] = $roleFilter;
+        }
+        if (trim($keyword) !== '') {
+            $like          = '%' . trim($keyword) . '%';
+            $where[]       = "(u.fullname LIKE :kw1 OR u.email LIKE :kw2 OR t.teacher_code LIKE :kw3 OR s.student_code LIKE :kw4)";
+            $params[':kw1'] = $like;
+            $params[':kw2'] = $like;
+            $params[':kw3'] = $like;
+            $params[':kw4'] = $like;
+        }
+        if (!empty($where)) {
+            $sql .= " WHERE " . implode(" AND ", $where);
+        }
+        $sql .= " ORDER BY FIELD(u.role, 'admin', 'teacher', 'student'), u.id ASC";
+
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getAllClasses()

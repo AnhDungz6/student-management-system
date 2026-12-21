@@ -6,169 +6,115 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Quản lý Môn học - StudyHub</title>
 
-    <!-- Bootstrap 5 -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-
-    <!-- CSS Giao dien chung StudyHub -->
     <link rel="stylesheet" href="asset/css/style.css">
-    <!-- CSS Quan ly Mon hoc -->
     <link rel="stylesheet" href="asset/css/subject.css">
+    <link rel="stylesheet" href="asset/css/report.css">
 </head>
 
 <body>
+<?php $isAdmin = (($_SESSION['user_role'] ?? '') === 'admin'); ?>
+<div class="dashboard">
+    <?php $activeMenu = 'subject'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
-    <div class="dashboard">
+    <div class="main-area">
+        <?php $headerTitle = $isAdmin ? 'Quản lý môn học' : 'Môn giảng dạy'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
-        <!-- SIDEBAR -->
-        <?php $activeMenu = 'subject'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
-
-
-        <!-- KHU VUC NOI DUNG (MAIN AREA) -->
-        <div class="main-area">
-
-            <!-- HEADER -->
-            <header class="top-header">
-
-                <h5 class="header-title">Quản lý môn học</h5>
-
-                <div class="header-right">
-
-                    <div class="user-info">
-                        <div class="text-end">
-                            <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></strong>
-                            <p>Quản trị hệ thống</p>
-                        </div>
-
-                        <div class="user-icon">
-                            <i class="bi bi-person-fill"></i>
-                        </div>
-
-                        <a href="?controller=auth&action=logout" class="header-button text-danger text-decoration-none d-flex align-items-center justify-content-center ms-2" title="Đăng xuất" onclick="return confirm('Bạn có chắc chắn muốn đăng xuất?')">
-                            <i class="bi bi-box-arrow-right fs-5"></i>
-                        </a>
-                    </div>
-
+        <main class="content">
+            <div class="page-banner">
+                <div class="page-banner-title">
+                    <h2><?= $isAdmin ? 'Danh mục Môn học' : 'Môn học bạn giảng dạy' ?></h2>
+                    <p><?= $isAdmin ? 'Quản lý danh sách các môn học, số tín chỉ và chương trình đào tạo của nhà trường.' : 'Danh sách các môn học bạn được phân công phụ trách trong học kỳ.' ?></p>
                 </div>
-
-            </header>
-
-
-            <!-- NOI DUNG CHINH -->
-            <main class="content">
-                <?php if (!empty($flashError)): ?>
-                    <div class="alert alert-danger mb-3">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($flashError) ?>
-                    </div>
-                <?php endif; ?>
-
-                <!-- Page Banner -->
-                <div class="page-banner">
-                    <div class="page-banner-title">
-                        <h2>Danh mục Môn học</h2>
-                        <p>Quản lý danh sách các môn học, số tín chỉ và thông tin đào tạo của nhà trường</p>
-                    </div>
-
-                    <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
-                    <a href="?controller=addSubject" class="btn-add-subject">
-                        <i class="bi bi-plus-circle-fill"></i>
-                        <span>Thêm môn học mới</span>
+                <?php if ($isAdmin): ?>
+                    <a href="?controller=addSubject" class="btn-purple-solid text-decoration-none">
+                        <i class="bi bi-plus-circle-fill me-1"></i>Thêm môn học mới
                     </a>
-                    <?php endif; ?>
+                <?php endif; ?>
+            </div>
+
+            <?php if (!empty($flashError)): ?>
+                <div class="alert alert-danger border-0 shadow-sm mb-3" style="border-radius:12px;">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($flashError) ?>
+                </div>
+            <?php endif; ?>
+
+            <!-- Thanh tim kiem mon hoc -->
+            <div class="table-card mb-3">
+                <div class="p-3">
+                    <form method="GET" action="" class="row g-2 align-items-end">
+                        <input type="hidden" name="controller" value="subject">
+                        <input type="hidden" name="action" value="index">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Tìm kiếm môn học</label>
+                            <input type="text" name="keyword" class="form-control form-control-sm" style="border-radius:10px; height:38px;"
+                                   value="<?= htmlspecialchars($keyword ?? '') ?>" placeholder="Nhập mã môn hoặc tên môn học...">
+                        </div>
+                        <div class="col-md-6 d-flex gap-2">
+                            <button type="submit" class="btn-purple-solid" style="height:38px;"><i class="bi bi-search me-1"></i>Tìm kiếm</button>
+                            <?php if (!empty($keyword)): ?>
+                                <a href="?controller=subject&action=index" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center" style="border-radius:10px; height:38px;">Đặt lại</a>
+                            <?php endif; ?>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="table-card mb-0">
+                <div class="table-card-header">
+                    <h4 class="table-card-title">
+                        <i class="bi bi-journal-text text-primary"></i>
+                        <span>Danh sách môn học</span>
+                    </h4>
+                    <span class="badge bg-light text-secondary border"><?= count($subjects) ?> môn</span>
                 </div>
 
-                <!-- Table Card -->
-                <div class="table-card">
-
-                    <div class="table-card-header">
-                        <h4 class="table-card-title">
-                            <i class="bi bi-journal-text text-primary"></i>
-                            <span>Danh sách môn học</span>
-                            <span class="badge-count"><?= !empty($subjects) ? count($subjects) : 0 ?> môn</span>
-                        </h4>
-                    </div>
-
-                    <div class="table-responsive">
-                        <table class="table-custom">
-                            <thead>
-                                <tr>
-                                    <th style="width: 70px; text-align: center;">ID</th>
-                                    <th style="width: 160px;">Mã môn học</th>
-                                    <th>Tên môn học</th>
-                                    <th style="width: 140px; text-align: center;">Số tín chỉ</th>
-                                    <th style="width: 110px; text-align: center;">Thao tác</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (!empty($subjects)): ?>
-                                    <?php foreach ($subjects as $subject): ?>
-                                        <tr>
-                                            <td style="text-align: center; color: #64748b; font-weight: 600;">
-                                                #<?= $subject->getId(); ?>
-                                            </td>
-                                            <td>
-                                                <span class="badge-code"><?= htmlspecialchars($subject->getCode()); ?></span>
-                                            </td>
-                                            <td>
-                                                <span style="font-weight: 600; color: #0f172a;">
-                                                    <?= htmlspecialchars($subject->getName()); ?>
-                                                </span>
-                                            </td>
-                                            <td style="text-align: center;">
-                                                <span class="badge-credits">
-                                                    <i class="bi bi-award me-1"></i><?= $subject->getCredits(); ?> Tín chỉ
-                                                </span>
-                                            </td>
-                                            <td style="text-align: center;">
-                                                <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
-                                                <div class="d-inline-flex gap-2">
-                                                    <a href="?controller=editSubject&id=<?= $subject->getId() ?>" class="btn-action-edit" title="Chỉnh sửa môn học">
-                                                        <i class="bi bi-pencil-square"></i>
-                                                    </a>
-                                                    <a href="?controller=deleteSubject&id=<?= $subject->getId() ?>" class="btn-action-delete" title="Xóa môn học">
-                                                        <i class="bi bi-trash3"></i>
-                                                    </a>
-                                                </div>
-                                                <?php else: ?>
-                                                <span class="badge bg-light text-muted border">Chỉ xem</span>
-                                                <?php endif; ?>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table-custom">
+                        <thead>
+                            <tr>
+                                <th class="text-center" style="width:70px;">ID</th>
+                                <th style="width:160px;">Mã môn học</th>
+                                <th>Tên môn học</th>
+                                <th class="text-center" style="width:150px;">Số tín chỉ</th>
+                                <?php if ($isAdmin): ?><th class="text-center" style="width:120px;">Thao tác</th><?php endif; ?>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (!empty($subjects)): ?>
+                                <?php foreach ($subjects as $subject): ?>
                                     <tr>
-                                        <td colspan="5">
-                                            <div class="empty-table-state">
-                                                <div class="empty-table-icon">
-                                                    <i class="bi bi-journal-x"></i>
-                                                </div>
-                                                <h5 style="font-weight: 700; color: #1e293b; margin-bottom: 6px;">Chưa có môn học nào</h5>
-                                                <p style="color: #64748b; font-size: 13.5px; max-width: 420px; margin: 0 auto 18px;">
-                                                    Hiện tại cơ sở dữ liệu chưa có môn học nào. Hãy thêm môn học đầu tiên để bắt đầu quản lý.
-                                                </p>
-                                                <a href="?controller=addSubject" class="btn-add-subject">
-                                                    <i class="bi bi-plus-circle-fill"></i>
-                                                    <span>Thêm môn học ngay</span>
+                                        <td class="text-center text-muted fw-semibold">#<?= (int)$subject->getId() ?></td>
+                                        <td><span class="badge-code"><?= htmlspecialchars($subject->getCode()) ?></span></td>
+                                        <td class="fw-semibold"><?= htmlspecialchars($subject->getName()) ?></td>
+                                        <td class="text-center">
+                                            <span class="badge-credits"><i class="bi bi-award me-1"></i><?= (int)$subject->getCredits() ?> Tín chỉ</span>
+                                        </td>
+                                        <?php if ($isAdmin): ?>
+                                        <td class="text-center">
+                                            <div class="d-inline-flex gap-2">
+                                                <a href="?controller=editSubject&id=<?= (int)$subject->getId() ?>" class="btn-action-edit" title="Chỉnh sửa môn học">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </a>
+                                                <a href="?controller=deleteSubject&id=<?= (int)$subject->getId() ?>" class="btn-action-delete" title="Xóa môn học">
+                                                    <i class="bi bi-trash3"></i>
                                                 </a>
                                             </div>
                                         </td>
+                                        <?php endif; ?>
                                     </tr>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <tr><td colspan="<?= $isAdmin ? 5 : 4 ?>" class="text-center text-muted py-4">Không tìm thấy môn học nào.</td></tr>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
                 </div>
-
-            </main>
-
-        </div>
-
+            </div>
+        </main>
     </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
-
 </html>

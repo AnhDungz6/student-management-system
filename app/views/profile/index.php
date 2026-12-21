@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Thông tin cá nhân &amp; Đổi mật khẩu - StudyHub</title>
+    <title>Hồ sơ cá nhân &amp; Đổi mật khẩu - StudyHub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="asset/css/style.css">
@@ -18,26 +18,15 @@
         'teacher' => 'Giảng viên',
         default   => 'Sinh viên',
     };
+    $dobFmt = !empty($studentProfile['date_of_birth'])
+        ? date('d/m/Y', strtotime($studentProfile['date_of_birth']))
+        : 'Chưa cập nhật';
 ?>
 <div class="dashboard">
     <?php $activeMenu = 'profile'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
     <div class="main-area">
-        <header class="top-header">
-            <h5 class="header-title">Thông tin cá nhân &amp; Bảo mật</h5>
-            <div class="header-right">
-                <div class="user-info">
-                    <div class="text-end">
-                        <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Người dùng') ?></strong>
-                        <p><?= $roleLabel ?></p>
-                    </div>
-                    <div class="user-icon"><i class="bi bi-person-fill"></i></div>
-                    <a href="?controller=auth&action=logout" class="header-button text-danger text-decoration-none d-flex align-items-center justify-content-center ms-2" title="Đăng xuất" onclick="return confirm('Bạn có chắc chắn muốn đăng xuất?')">
-                        <i class="bi bi-box-arrow-right fs-5"></i>
-                    </a>
-                </div>
-            </div>
-        </header>
+        <?php $headerTitle = 'Hồ sơ cá nhân'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
         <main class="content">
             <div class="page-banner">
@@ -60,16 +49,19 @@
                         <div class="op-card-head">
                             <div class="d-flex align-items-center gap-2">
                                 <span class="op-icon" style="background:#ede9fe; color:#6d28d9;"><i class="bi bi-person-badge-fill"></i></span>
-                                <h5 class="op-title">Thông tin tài khoản</h5>
+                                <h5 class="op-title">Thông tin cá nhân</h5>
                             </div>
                         </div>
                         <table class="table table-sm mb-0 mt-2">
-                            <tr><td class="text-muted">Họ và tên</td><td class="fw-semibold"><?= htmlspecialchars($_SESSION['user_name'] ?? '') ?></td></tr>
+                            <tr><td class="text-muted" style="width:150px;">Họ và tên</td><td class="fw-semibold"><?= htmlspecialchars($_SESSION['user_name'] ?? '') ?></td></tr>
                             <tr><td class="text-muted">Email đăng nhập</td><td><?= htmlspecialchars($_SESSION['user_email'] ?? '') ?></td></tr>
                             <tr><td class="text-muted">Vai trò</td><td><span class="badge-code"><?= $roleLabel ?></span></td></tr>
                             <?php if (!empty($studentProfile)): ?>
                                 <tr><td class="text-muted">Mã sinh viên</td><td><span class="badge-code"><?= htmlspecialchars($studentProfile['student_code']) ?></span></td></tr>
                                 <tr><td class="text-muted">Lớp hành chính</td><td class="fw-semibold"><?= htmlspecialchars($studentProfile['class_code'] ?? '') ?></td></tr>
+                                <tr><td class="text-muted">Ngày sinh</td><td><?= htmlspecialchars($dobFmt) ?></td></tr>
+                                <tr><td class="text-muted">Giới tính</td><td><?= htmlspecialchars($studentProfile['gender'] ?? 'Chưa cập nhật') ?></td></tr>
+                                <tr><td class="text-muted">Số điện thoại</td><td><?= htmlspecialchars($studentProfile['phone'] ?? 'Chưa cập nhật') ?></td></tr>
                                 <tr><td class="text-muted">GPA tích lũy</td><td class="fw-bold" style="color:#6d28d9;"><?= htmlspecialchars((string)$studentProfile['gpa']) ?> / 10</td></tr>
                             <?php endif; ?>
                         </table>

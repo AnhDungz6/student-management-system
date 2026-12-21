@@ -18,19 +18,7 @@
         <?php $activeMenu = 'grade'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
         <div class="main-area">
-            <header class="top-header">
-                <h5 class="header-title">Quản lý điểm • Thêm mới</h5>
-                <div class="header-right">
-                    <div class="user-info">
-                        <div class="text-end">
-                            <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></strong>
-                            <p>Quản trị hệ thống</p>
-                        </div>
-                        <div class="user-icon"><i class="bi bi-person-fill"></i></div>
-                        <a href="?controller=auth&action=logout" class="header-button text-danger text-decoration-none d-flex align-items-center justify-content-center ms-2" title="Đăng xuất" onclick="return confirm('Bạn có chắc chắn muốn đăng xuất?')"><i class="bi bi-box-arrow-right fs-5"></i></a>
-                    </div>
-                </div>
-            </header>
+        <?php $headerTitle = 'Quản lý điểm • Thêm mới'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
             <main class="content">
                 <div class="mb-3">

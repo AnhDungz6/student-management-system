@@ -12,10 +12,9 @@ class StudentController
         $keyword        = trim($_GET['keyword'] ?? '');
         $classId        = (int)($_GET['class_id'] ?? 0);
 
-        $classes     = $studentService->getAllClasses();
+        $classes     = $studentService->getAllClasses($role, $teacherId);
         $studentRows = $studentService->searchStudents($keyword, $classId, $role, $teacherId);
 
-        // Chuyen ve mang Student de tuong thich view cu, dong thoi giu $studentRows co GPA & tin chi
         $students = [];
         foreach ($studentRows as $row) {
             $students[] = new Student(
@@ -30,7 +29,51 @@ class StudentController
             );
         }
 
+        $flashSuccess = $_SESSION['flash_success'] ?? null;
+        $flashError   = $_SESSION['flash_error'] ?? null;
+        unset($_SESSION['flash_success'], $_SESSION['flash_error']);
+
         include APP_ROOT . '/app/views/student/index.php';
+    }
+
+    public function transferClass()
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $studentId  = (int)($_POST['student_id'] ?? 0);
+            $newClassId = (int)($_POST['new_class_id'] ?? 0);
+            try {
+                (new StudentService())->transferStudentClass($studentId, $newClassId, $_SESSION['user_email'] ?? 'admin');
+                $_SESSION['flash_success'] = 'Chuyển lớp sinh viên thành công!';
+            } catch (PDOException $e) {
+                $_SESSION['flash_error'] = 'Không thể chuyển lớp: ' . ($e->errorInfo[2] ?? $e->getMessage());
+            }
+        }
+        header('Location: ?controller=student&action=index');
+        exit;
+    }
+
+    public function registerWithAccount()
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            try {
+                (new StudentService())->registerStudentWithAccount(
+                    $_POST['student_code'] ?? '',
+                    $_POST['full_name'] ?? '',
+                    $_POST['email'] ?? '',
+                    $_POST['password'] ?? 'student123',
+                    $_POST['phone'] ?? '',
+                    (int)($_POST['class_id'] ?? 0),
+                    $_POST['date_of_birth'] ?? null,
+                    $_POST['gender'] ?? 'Nam',
+                    $_SESSION['user_email'] ?? 'admin'
+                );
+                $_SESSION['flash_success'] = 'Tiếp nhận sinh viên mới và cấp tài khoản thành công!';
+            } catch (PDOException $e) {
+                $_SESSION['flash_error'] = 'Không thể tiếp nhận sinh viên: ' . ($e->errorInfo[2] ?? $e->getMessage());
+            }
+        }
+        header('Location: ?controller=student&action=index');
+        exit;
     }
 
     public function add()

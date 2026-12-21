@@ -7,8 +7,9 @@ class SubjectController
     {
         $role           = $_SESSION['user_role'] ?? 'admin';
         $teacherId      = $_SESSION['teacher_id'] ?? null;
+        $keyword        = trim($_GET['keyword'] ?? '');
         $subjectService = new SubjectService();
-        $subjects       = $subjectService->getAllSubjects($role, $teacherId);
+        $subjects       = $subjectService->getAllSubjects($role, $teacherId, $keyword);
         $flashError     = $_SESSION['flash_error'] ?? null;
         unset($_SESSION['flash_error']);
         include APP_ROOT . '/app/views/subject/index.php';
