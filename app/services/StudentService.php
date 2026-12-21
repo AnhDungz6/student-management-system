@@ -1,17 +1,19 @@
 <?php
 
+require_once APP_ROOT . '/app/libs/DbConnection.php';
 require_once APP_ROOT . '/app/models/Student.php';
 
 class StudentService
 {
-    // Lay ket noi CSDL (tra ve null neu that bai)
-    private function getConn()
+    private $db;
+    private $conn;
+
+    public function __construct()
     {
-        $dbConnection = new DbConnection();
-        return $dbConnection->getConnection();
+        $this->db = new DbConnection();
+        $this->conn = $this->db->getConnection();
     }
 
-    // Chuyen chuoi rong thanh NULL cho cac cot khong bat buoc
     private function nullIfEmpty($value)
     {
         $value = trim((string)$value);
@@ -26,35 +28,66 @@ class StudentService
             $row['full_name'],
             $row['email'],
             $row['phone'],
-            $row['class_name'],
+            $row['class_code'] ?? $row['class_name'] ?? '',
             $row['date_of_birth'],
             $row['gender']
         );
     }
 
-    // Ham lay danh sach sinh vien
+    // Lay danh sach sinh vien (su dung View v_student_overview)
     public function getAllStudents()
     {
         $students = [];
-        $conn = $this->getConn();
-
-        if ($conn != null) {
-            $stmt = $conn->query("SELECT * FROM students ORDER BY id ASC");
+        if ($this->conn != null) {
+            $stmt = $this->conn->query("SELECT * FROM v_student_overview ORDER BY id ASC");
             if ($stmt) {
                 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                     $students[] = $this->rowToStudent($row);
                 }
             }
         }
-
         return $students;
     }
 
-    // Kiem tra ma sinh vien da ton tai chua (bo qua mot id khi sua)
+    // [TV1 - SP] Tim kiem & loc sinh vien bang Stored Procedure sp_search_students
+    public function searchStudents($keyword = '', $classId = 0)
+    {
+        $rows = [];
+        if ($this->conn != null) {
+            $stmt = $this->conn->prepare("CALL sp_search_students(:kw, :cid)");
+            $stmt->execute([
+                ':kw'  => trim((string)$keyword),
+                ':cid' => (int)$classId,
+            ]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $stmt->closeCursor();
+        }
+        return $rows;
+    }
+
+    public function getAllClasses()
+    {
+        if ($this->conn == null) {
+            return [];
+        }
+        $stmt = $this->conn->query("SELECT * FROM classes ORDER BY class_code ASC");
+        return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+    }
+
+    private function resolveClassId($className)
+    {
+        if ($this->conn == null || empty($className)) {
+            return null;
+        }
+        $stmt = $this->conn->prepare("SELECT id FROM classes WHERE class_code = :code OR class_name = :name LIMIT 1");
+        $stmt->execute([':code' => trim($className), ':name' => trim($className)]);
+        $id = $stmt->fetchColumn();
+        return $id ? (int)$id : null;
+    }
+
     public function studentCodeExists($studentCode, $excludeId = null)
     {
-        $conn = $this->getConn();
-        if ($conn == null) {
+        if ($this->conn == null) {
             return false;
         }
 
@@ -65,84 +98,117 @@ class StudentService
             $params[':id'] = $excludeId;
         }
 
-        $stmt = $conn->prepare($sql);
+        $stmt = $this->conn->prepare($sql);
         $stmt->execute($params);
         return (int)$stmt->fetchColumn() > 0;
     }
 
-    // Ham them sinh vien
     public function addStudent(Student $student)
     {
-        $conn = $this->getConn();
-        if ($conn == null) {
+        if ($this->conn == null) {
             return false;
         }
 
-        $sql = "INSERT INTO students (student_code, full_name, email, phone, class_name, date_of_birth, gender)
-                VALUES (:student_code, :full_name, :email, :phone, :class_name, :date_of_birth, :gender)";
-        $stmt = $conn->prepare($sql);
+        $classId = $this->resolveClassId($student->getClassName());
+        $sql = "INSERT INTO students (student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
+                VALUES (:student_code, :full_name, :email, :phone, :class_id, :class_name, :date_of_birth, :gender)";
+        $stmt = $this->conn->prepare($sql);
 
         return $stmt->execute([
-            ':student_code'  => $student->getStudentCode(),
-            ':full_name'     => $student->getFullName(),
+            ':student_code'  => strtoupper(trim($student->getStudentCode())),
+            ':full_name'     => trim($student->getFullName()),
             ':email'         => $this->nullIfEmpty($student->getEmail()),
             ':phone'         => $this->nullIfEmpty($student->getPhone()),
+            ':class_id'      => $classId,
             ':class_name'    => $this->nullIfEmpty($student->getClassName()),
             ':date_of_birth' => $this->nullIfEmpty($student->getDateOfBirth()),
             ':gender'        => $this->nullIfEmpty($student->getGender()),
         ]);
     }
 
-    // Ham lay sinh vien theo ID
+    // [TV5 - Transaction] Dang ky sinh vien kem tao tai khoan dang nhap
+    public function registerStudentWithAccount($studentCode, $fullName, $email, $plainPassword, $phone, $classId, $dob, $gender, $changedBy)
+    {
+        if ($this->conn == null) {
+            throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
+        }
+        $hash = password_hash($plainPassword ?: 'student123', PASSWORD_BCRYPT);
+        $stmt = $this->conn->prepare("CALL sp_tx_register_student_with_account(:code, :name, :email, :pass, :phone, :cid, :dob, :gender, :by)");
+        $stmt->execute([
+            ':code'   => strtoupper(trim($studentCode)),
+            ':name'   => trim($fullName),
+            ':email'  => strtolower(trim($email)),
+            ':pass'   => $hash,
+            ':phone'  => $this->nullIfEmpty($phone),
+            ':cid'    => $classId ? (int)$classId : null,
+            ':dob'    => $this->nullIfEmpty($dob),
+            ':gender' => $this->nullIfEmpty($gender),
+            ':by'     => $changedBy,
+        ]);
+        $stmt->closeCursor();
+    }
+
+    // [TV1 - Transaction] Chuyen lop sinh vien an toan
+    public function transferStudentClass($studentId, $newClassId, $changedBy)
+    {
+        if ($this->conn == null) {
+            throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
+        }
+        $stmt = $this->conn->prepare("CALL sp_tx_transfer_student_class(:sid, :cid, :by)");
+        $stmt->execute([
+            ':sid' => (int)$studentId,
+            ':cid' => (int)$newClassId,
+            ':by'  => $changedBy,
+        ]);
+        $stmt->closeCursor();
+    }
+
     public function getStudentById($id)
     {
-        $conn = $this->getConn();
-        if ($conn == null) {
+        if ($this->conn == null) {
             return null;
         }
 
-        $stmt = $conn->prepare("SELECT * FROM students WHERE id = :id");
+        $stmt = $this->conn->prepare("SELECT * FROM students WHERE id = :id");
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $row ? $this->rowToStudent($row) : null;
     }
 
-    // Ham cap nhat sinh vien
     public function updateStudent(Student $student)
     {
-        $conn = $this->getConn();
-        if ($conn == null) {
+        if ($this->conn == null) {
             return false;
         }
 
+        $classId = $this->resolveClassId($student->getClassName());
         $sql = "UPDATE students
                 SET student_code = :student_code, full_name = :full_name, email = :email, phone = :phone,
-                    class_name = :class_name, date_of_birth = :date_of_birth, gender = :gender
+                    class_id = :class_id, class_name = :class_name, date_of_birth = :date_of_birth, gender = :gender
                 WHERE id = :id";
-        $stmt = $conn->prepare($sql);
+        $stmt = $this->conn->prepare($sql);
 
         return $stmt->execute([
             ':id'            => $student->getId(),
-            ':student_code'  => $student->getStudentCode(),
-            ':full_name'     => $student->getFullName(),
+            ':student_code'  => strtoupper(trim($student->getStudentCode())),
+            ':full_name'     => trim($student->getFullName()),
             ':email'         => $this->nullIfEmpty($student->getEmail()),
             ':phone'         => $this->nullIfEmpty($student->getPhone()),
+            ':class_id'      => $classId,
             ':class_name'    => $this->nullIfEmpty($student->getClassName()),
             ':date_of_birth' => $this->nullIfEmpty($student->getDateOfBirth()),
             ':gender'        => $this->nullIfEmpty($student->getGender()),
         ]);
     }
 
-    // Ham xoa sinh vien theo ID
     public function deleteStudent($id)
     {
-        $conn = $this->getConn();
-        if ($conn == null) {
+        if ($this->conn == null) {
             return false;
         }
 
-        $stmt = $conn->prepare("DELETE FROM students WHERE id = :id");
+        $stmt = $this->conn->prepare("DELETE FROM students WHERE id = :id");
         return $stmt->execute([':id' => $id]);
     }
 }

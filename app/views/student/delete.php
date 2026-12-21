@@ -189,7 +189,7 @@
                         <div class="info-row">
                             <span class="info-label">Lớp:</span>
                             <span class="badge-class">
-                                <?= htmlspecialchars($student->getClassName()) ?>
+                                <?= htmlspecialchars($student->getClassName() ?? '') ?>
                             </span>
                         </div>
 
@@ -203,7 +203,7 @@
                         <div class="info-row">
                             <span class="info-label">Giới tính:</span>
                             <span class="info-value">
-                                <?= htmlspecialchars($student->getGender()) ?>
+                                <?= htmlspecialchars($student->getGender() ?? '') ?>
                             </span>
                         </div>
 

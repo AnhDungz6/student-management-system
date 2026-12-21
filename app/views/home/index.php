@@ -61,6 +61,11 @@
                     <span>Quản lý điểm</span>
                 </a>
 
+                <a href="?controller=report&action=index" class="menu-link">
+                    <i class="bi bi-database-check"></i>
+                    <span>Báo cáo &amp; HQTCSDL</span>
+                </a>
+
             </nav>
 
             <!-- Ho tro -->
@@ -75,14 +80,19 @@
             <!-- HEADER -->
             <header class="top-header">
 
-                <h5 class="header-title">Trang chủ</h5>
+                <div class="d-flex align-items-center gap-3">
+                    <h5 class="header-title mb-0">Trang chủ</h5>
+                    <span class="badge bg-light text-dark border">
+                        <i class="bi bi-shield-lock-fill text-primary me-1"></i>DB User: <?= htmlspecialchars($activeDbUser ?? 'N/A') ?>
+                    </span>
+                </div>
 
                 <div class="header-right">
 
                     <div class="user-info">
                         <div class="text-end">
                             <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></strong>
-                            <p>Quản trị hệ thống</p>
+                            <p><?= (($_SESSION['user_role'] ?? '') === 'teacher') ? 'Giảng viên' : 'Quản trị hệ thống' ?></p>
                         </div>
 
                         <div class="user-icon">
@@ -101,6 +111,9 @@
 
             <!-- NOI DUNG CHINH -->
             <main class="content">
+                <?php if (!empty($flashError)): ?>
+                    <div class="alert alert-danger mb-3"><?= htmlspecialchars($flashError) ?></div>
+                <?php endif; ?>
 
                 <!-- Banner chao mung -->
                 <section class="welcome-box">

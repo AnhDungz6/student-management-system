@@ -6,27 +6,19 @@ if (session_status() === PHP_SESSION_NONE) {
 
 require_once __DIR__ . '/../app/config/config.php';
 require_once APP_ROOT . '/app/libs/DbConnection.php';
-require_once APP_ROOT . '/app/controllers/HomeController.php';
-require_once APP_ROOT . '/app/controllers/SubjectController.php';
-require_once APP_ROOT . '/app/controllers/GradeController.php';
-require_once APP_ROOT . '/app/controllers/AuthController.php';
-require_once APP_ROOT . '/app/controllers/StudentController.php';
 
-$controller = isset($_GET['controller']) ? $_GET['controller'] : '';
-$action = isset($_GET['action']) ? $_GET['action'] : '';
-$id = isset($_GET['id']) ? $_GET['id'] : null;
+$controller = $_GET['controller'] ?? '';
+$action     = $_GET['action'] ?? '';
+$id         = $_GET['id'] ?? null;
 
-$homeController = new HomeController();
-$subjectController = new SubjectController();
-$gradeController = new GradeController();
-$authController = new AuthController();
-$studentController = new StudentController();
-
-// Kiem tra trang thai dang nhap
 $isLoggedIn = isset($_SESSION['user_id']);
+$role       = $_SESSION['user_role'] ?? '';
 
-// Neu nguoi dung chua dang nhap -> Chi cho phep dang nhap
+// 1. Chua dang nhap -> Chi cho phep dang nhap
 if (!$isLoggedIn) {
+    require_once APP_ROOT . '/app/controllers/AuthController.php';
+    $authController = new AuthController();
+
     if ($controller === 'auth') {
         if ($action === 'login' || empty($action)) {
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -38,92 +30,153 @@ if (!$isLoggedIn) {
             header('Location: ?controller=auth&action=login');
             exit;
         }
-    } else if ($controller === 'login') {
+    } elseif ($controller === 'login') {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $authController->processLogin();
         } else {
             $authController->login();
         }
     } else {
-        // Mac dinh hien thi trang dang nhap Quan tri
         $authController->login();
     }
     exit;
 }
 
-// Kiem tra phan quyen: Chi cho phep Quan tri vien ('admin')
-if (($_SESSION['user_role'] ?? '') !== 'admin') {
-    $authController->logout();
+// 2. Kiem tra vai tro hop le (admin, teacher, student)
+if (!in_array($role, ['admin', 'teacher', 'student'], true)) {
+    require_once APP_ROOT . '/app/controllers/AuthController.php';
+    (new AuthController())->logout();
     exit;
 }
 
-// Khi da dang nhap: Neu truy cap login -> Chuyen huong ve trang chu
-if ($controller === 'login' || ($controller === 'auth' && $action !== 'logout')) {
-    header('Location: ?controller=home');
-    exit;
-}
-
-// Cac tuyen duong cho Quan tri vien da dang nhap
+// 3. Dang xuat
 if ($controller === 'logout' || ($controller === 'auth' && $action === 'logout')) {
-    $authController->logout();
+    require_once APP_ROOT . '/app/controllers/AuthController.php';
+    (new AuthController())->logout();
+    exit;
 }
-// Trang chu
-else if ($controller === 'home' || empty($controller)) {
-    $homeController->index();
+
+// Da dang nhap ma vao login -> chuyen huong theo vai tro
+if ($controller === 'login' || $controller === 'auth') {
+    header('Location: ' . ($role === 'student' ? '?controller=report&action=myGrades' : '?controller=home'));
+    exit;
 }
-// Quan ly sinh vien
-else if ($controller === 'student' && ($action === 'index' || empty($action))) {
-    $studentController->index();
-} else if ($controller === 'addStudent' || ($controller === 'student' && $action === 'add')) {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $studentController->store();
-    } else {
-        $studentController->add();
-    }
-} else if ($controller === 'editStudent' || ($controller === 'student' && $action === 'edit')) {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $studentController->update($id);
-    } else {
-        $studentController->edit($id);
-    }
-} else if ($controller === 'deleteStudent' || ($controller === 'student' && $action === 'delete')) {
-    $studentController->delete($id);
+
+// Helper tu choi truy cap khi khong du quyen
+function denyAccess($message = 'Bạn không có quyền truy cập chức năng này!')
+{
+    $_SESSION['flash_error'] = $message;
+    $target = ($_SESSION['user_role'] ?? '') === 'student'
+        ? '?controller=report&action=myGrades'
+        : '?controller=home';
+    header('Location: ' . $target);
+    exit;
 }
-// Quan ly mon hoc
-else if ($controller === 'subject' && ($action === 'index' || empty($action))) {
-    $subjectController->index();
-} else if ($controller === 'addSubject' || ($controller === 'subject' && $action === 'add')) {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_create'])) {
-        $subjectController->store();
+
+// 4. Phan luong cho SINH VIEN (chi xem bang diem ca nhan & test RBAC)
+if ($role === 'student') {
+    require_once APP_ROOT . '/app/controllers/ReportController.php';
+    $reportController = new ReportController();
+    if ($controller === 'report' && $action === 'testRbac') {
+        $reportController->testRbac();
     } else {
-        $subjectController->add();
+        $reportController->myGrades();
     }
-} else if ($controller === 'editSubject' || ($controller === 'subject' && $action === 'edit')) {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_update'])) {
-        $subjectController->update($id);
-    } else {
-        $subjectController->edit($id);
-    }
-} else if ($controller === 'deleteSubject' || ($controller === 'subject' && $action === 'delete')) {
-    $subjectController->delete($id);
+    exit;
 }
-// Hien thi danh sach diem
-else if ($controller === 'grade' && ($action === 'index' || empty($action))) {
-    $gradeController->index();
-} else if ($controller === 'addGrade' || ($controller === 'grade' && $action === 'add')) {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_create'])) {
-        $gradeController->store();
-    } else {
-        $gradeController->add();
+
+// 5. Phan luong cho ADMIN & TEACHER
+if ($controller === 'home' || empty($controller)) {
+    require_once APP_ROOT . '/app/controllers/HomeController.php';
+    (new HomeController())->index();
+}
+// --- QUAN LY SINH VIEN ---
+elseif ($controller === 'student' && ($action === 'index' || empty($action))) {
+    require_once APP_ROOT . '/app/controllers/StudentController.php';
+    (new StudentController())->index();
+} elseif ($controller === 'addStudent' || ($controller === 'student' && $action === 'add')) {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được thêm sinh viên!');
+    require_once APP_ROOT . '/app/controllers/StudentController.php';
+    $c = new StudentController();
+    $_SERVER['REQUEST_METHOD'] === 'POST' ? $c->store() : $c->add();
+} elseif ($controller === 'editStudent' || ($controller === 'student' && $action === 'edit')) {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chỉnh sửa sinh viên!');
+    require_once APP_ROOT . '/app/controllers/StudentController.php';
+    $c = new StudentController();
+    $_SERVER['REQUEST_METHOD'] === 'POST' ? $c->update($id) : $c->edit($id);
+} elseif ($controller === 'deleteStudent' || ($controller === 'student' && $action === 'delete')) {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa sinh viên!');
+    require_once APP_ROOT . '/app/controllers/StudentController.php';
+    (new StudentController())->delete($id);
+}
+// --- QUAN LY MON HOC ---
+elseif ($controller === 'subject' && ($action === 'index' || empty($action))) {
+    require_once APP_ROOT . '/app/controllers/SubjectController.php';
+    (new SubjectController())->index();
+} elseif ($controller === 'addSubject' || ($controller === 'subject' && $action === 'add')) {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được thêm môn học!');
+    require_once APP_ROOT . '/app/controllers/SubjectController.php';
+    $c = new SubjectController();
+    ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_create'])) ? $c->store() : $c->add();
+} elseif ($controller === 'editSubject' || ($controller === 'subject' && $action === 'edit')) {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được sửa môn học!');
+    require_once APP_ROOT . '/app/controllers/SubjectController.php';
+    $c = new SubjectController();
+    ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_update'])) ? $c->update($id) : $c->edit($id);
+} elseif ($controller === 'deleteSubject' || ($controller === 'subject' && $action === 'delete')) {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa môn học!');
+    require_once APP_ROOT . '/app/controllers/SubjectController.php';
+    (new SubjectController())->delete($id);
+}
+// --- QUAN LY DIEM ---
+elseif ($controller === 'grade' && ($action === 'index' || empty($action))) {
+    require_once APP_ROOT . '/app/controllers/GradeController.php';
+    (new GradeController())->index();
+} elseif ($controller === 'addGrade' || ($controller === 'grade' && $action === 'add')) {
+    require_once APP_ROOT . '/app/controllers/GradeController.php';
+    $c = new GradeController();
+    ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_create'])) ? $c->store() : $c->add();
+} elseif ($controller === 'editGrade' || ($controller === 'grade' && $action === 'edit')) {
+    require_once APP_ROOT . '/app/controllers/GradeController.php';
+    $c = new GradeController();
+    ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_update'])) ? $c->update($id) : $c->edit($id);
+} elseif ($controller === 'deleteGrade' || ($controller === 'grade' && $action === 'delete')) {
+    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa bản ghi điểm!');
+    require_once APP_ROOT . '/app/controllers/GradeController.php';
+    (new GradeController())->delete($id);
+}
+// --- BAO CAO, TRANSACTION & PHAN QUYEN HQTCSDL ---
+elseif ($controller === 'report') {
+    require_once APP_ROOT . '/app/controllers/ReportController.php';
+    $c = new ReportController();
+    switch ($action) {
+        case 'transferClass':
+            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chuyển lớp sinh viên!');
+            $c->transferClass();
+            break;
+        case 'registerStudent':
+            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được đăng ký sinh viên kèm tài khoản!');
+            $c->registerStudent();
+            break;
+        case 'batchImportGrades':
+            $c->batchImportGrades();
+            break;
+        case 'lockSemester':
+            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chốt & khóa điểm học kỳ!');
+            $c->lockSemester();
+            break;
+        case 'assignTeacher':
+            if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được phân công giảng dạy!');
+            $c->assignTeacher();
+            break;
+        case 'testRbac':
+            $c->testRbac();
+            break;
+        default:
+            $c->index();
+            break;
     }
-} else if ($controller === 'editGrade' || ($controller === 'grade' && $action === 'edit')) {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_update'])) {
-        $gradeController->update($id);
-    } else {
-        $gradeController->edit($id);
-    }
-} else if ($controller === 'deleteGrade' || ($controller === 'grade' && $action === 'delete')) {
-    $gradeController->delete($id);
 } else {
-    $homeController->index();
+    require_once APP_ROOT . '/app/controllers/HomeController.php';
+    (new HomeController())->index();
 }

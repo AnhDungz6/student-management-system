@@ -1,18 +1,21 @@
 <?php
 require_once APP_ROOT . '/app/services/UserService.php';
 
-class AuthController {
+class AuthController
+{
     private $userService;
 
-    public function __construct() {
+    public function __construct()
+    {
         $this->userService = new UserService();
     }
 
-    public function login() {
+    public function login()
+    {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
-        if (isset($_SESSION['user_id']) && ($_SESSION['user_role'] ?? '') === 'admin') {
+        if (isset($_SESSION['user_id']) && in_array($_SESSION['user_role'] ?? '', ['admin', 'teacher', 'student'], true)) {
             header('Location: ?controller=home');
             exit;
         }
@@ -24,7 +27,8 @@ class AuthController {
         include APP_ROOT . '/app/views/auth/auth.php';
     }
 
-    public function processLogin() {
+    public function processLogin()
+    {
         $error = null;
         $success = null;
 
@@ -41,12 +45,19 @@ class AuthController {
             if (session_status() === PHP_SESSION_NONE) {
                 session_start();
             }
-            $_SESSION['user_id'] = $result['user']->getId();
-            $_SESSION['user_name'] = $result['user']->getFullname();
+            session_regenerate_id(true);
+            $_SESSION['user_id']    = $result['user']->getId();
+            $_SESSION['user_name']  = $result['user']->getFullname();
             $_SESSION['user_email'] = $result['user']->getEmail();
-            $_SESSION['user_role'] = $result['user']->getRole();
+            $_SESSION['user_role']  = $result['user']->getRole();
+            $_SESSION['teacher_id'] = $result['teacher_id'];
+            $_SESSION['student_id'] = $result['student_id'];
 
-            header('Location: ?controller=home');
+            if ($result['user']->getRole() === 'student') {
+                header('Location: ?controller=report&action=myGrades');
+            } else {
+                header('Location: ?controller=home');
+            }
             exit;
         } else {
             $error = $result['message'];
@@ -54,7 +65,8 @@ class AuthController {
         }
     }
 
-    public function logout() {
+    public function logout()
+    {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }

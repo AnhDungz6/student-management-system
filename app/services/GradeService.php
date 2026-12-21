@@ -4,290 +4,263 @@ require_once APP_ROOT . '/app/models/Grade.php';
 
 class GradeService
 {
+    private $db;
+    private $conn;
 
+    public function __construct()
+    {
+        $this->db = new DbConnection();
+        $this->conn = $this->db->getConnection();
+    }
+
+    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details
     public function getAllGrades($className = null, $subjectId = null)
     {
         $grades = [];
-        $dbConnection = new DBConnection();
+        if ($this->conn != null) {
+            $sql = "SELECT * FROM v_grade_details";
+            $where = [];
+            $params = [];
 
-        if ($dbConnection != null) {
-            $conn = $dbConnection->getConnection();
+            if (!empty($className)) {
+                $where[] = "student_class = :class_name";
+                $params[':class_name'] = $className;
+            }
+            if (!empty($subjectId)) {
+                $where[] = "subject_id = :subject_id";
+                $params[':subject_id'] = (int)$subjectId;
+            }
+            if (!empty($where)) {
+                $sql .= " WHERE " . implode(" AND ", $where);
+            }
+            $sql .= " ORDER BY id ASC";
 
-            if ($conn != null) {
-                [$nameColumn, $classColumn] = $this->getStudentColumns($conn);
-                $sql = "SELECT g.*, s.student_code, s.$nameColumn AS student_name,
-                               s.$classColumn AS student_class, sub.code AS subject_code, sub.name AS subject_name
-                        FROM grades g
-                        INNER JOIN students s ON s.id = g.student_id
-                        LEFT JOIN subjects sub ON sub.id = g.subject_id";
+            $stmt = $this->conn->prepare($sql);
+            $stmt->execute($params);
 
-                $where = [];
-                $params = [];
-
-                if (!empty($className)) {
-                    $where[] = "s.$classColumn = :class_name";
-                    $params[':class_name'] = $className;
-                }
-
-                if (!empty($subjectId)) {
-                    $where[] = "g.subject_id = :subject_id";
-                    $params[':subject_id'] = (int)$subjectId;
-                }
-
-                if (!empty($where)) {
-                    $sql .= " WHERE " . implode(" AND ", $where);
-                }
-
-                $sql .= " ORDER BY g.id ASC";
-
-                $stmt = $conn->prepare($sql);
-                $stmt->execute($params);
-
-                if ($stmt) {
-                    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                        $grade = new Grade(
-                            $row['id'],
-                            $row['student_id'],
-                            $row['subject_id'],
-                            $row['score'],
-                            $row['student_code'],
-                            $row['student_name'],
-                            $row['student_class'],
-                            $row['subject_name'],
-                            $row['subject_code'] ?? null
-                        );
-
-                        $grades[] = $grade;
-                    }
-                }
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $grades[] = new Grade(
+                    $row['id'],
+                    $row['student_id'],
+                    $row['subject_id'],
+                    $row['score'],
+                    $row['student_code'],
+                    $row['student_name'],
+                    $row['student_class'],
+                    $row['subject_name'],
+                    $row['subject_code'] ?? null
+                );
             }
         }
-
         return $grades;
+    }
+
+    // Tra ve mang assoc day du (co letter_grade, result_label, semester, status)
+    public function getGradeDetails($className = null, $subjectId = null)
+    {
+        if ($this->conn == null) {
+            return [];
+        }
+        $sql = "SELECT * FROM v_grade_details";
+        $where = [];
+        $params = [];
+
+        if (!empty($className)) {
+            $where[] = "student_class = :class_name";
+            $params[':class_name'] = $className;
+        }
+        if (!empty($subjectId)) {
+            $where[] = "subject_id = :subject_id";
+            $params[':subject_id'] = (int)$subjectId;
+        }
+        if (!empty($where)) {
+            $sql .= " WHERE " . implode(" AND ", $where);
+        }
+        $sql .= " ORDER BY id ASC";
+
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getAllClasses()
     {
-        $classes = [];
-        $dbConnection = new DBConnection();
-
-        if ($dbConnection != null) {
-            $conn = $dbConnection->getConnection();
-
-            if ($conn != null) {
-                [$nameColumn, $classColumn] = $this->getStudentColumns($conn);
-                $sql = "SELECT DISTINCT $classColumn AS class_name 
-                        FROM students 
-                        WHERE $classColumn IS NOT NULL AND $classColumn <> '' 
-                        ORDER BY class_name ASC";
-                $stmt = $conn->query($sql);
-                if ($stmt) {
-                    $classes = $stmt->fetchAll(PDO::FETCH_COLUMN);
-                }
-            }
+        if ($this->conn == null) {
+            return [];
         }
-
-        return $classes;
+        $stmt = $this->conn->query("SELECT class_code FROM classes ORDER BY class_code ASC");
+        return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
     }
-
-
 
     public function getGradeById($id)
     {
-        $dbConnection = new DBConnection();
+        if ($this->conn != null) {
+            $stmt = $this->conn->prepare("SELECT * FROM v_grade_details WHERE id = :id");
+            $stmt->execute([':id' => $id]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($dbConnection != null) {
-            $conn = $dbConnection->getConnection();
-
-            if ($conn != null) {
-                [$nameColumn, $classColumn] = $this->getStudentColumns($conn);
-                $sql = "SELECT g.*, s.student_code, s.$nameColumn AS student_name,
-                               s.$classColumn AS student_class, sub.code AS subject_code, sub.name AS subject_name
-                        FROM grades g
-                        INNER JOIN students s ON s.id = g.student_id
-                        LEFT JOIN subjects sub ON sub.id = g.subject_id
-                        WHERE g.id = :id";
-                $stmt = $conn->prepare($sql);
-                $stmt->execute(['id' => $id]);
-
-                $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-                if ($row) {
-                    return new Grade(
-                        $row['id'],
-                        $row['student_id'],
-                        $row['subject_id'],
-                        $row['score'],
-                        $row['student_code'],
-                        $row['student_name'],
-                        $row['student_class'],
-                        $row['subject_name'],
-                        $row['subject_code'] ?? null
-                    );
-                }
+            if ($row) {
+                return new Grade(
+                    $row['id'],
+                    $row['student_id'],
+                    $row['subject_id'],
+                    $row['score'],
+                    $row['student_code'],
+                    $row['student_name'],
+                    $row['student_class'],
+                    $row['subject_name'],
+                    $row['subject_code'] ?? null
+                );
             }
         }
-
         return null;
     }
 
     public function getStudentByCode($studentCode)
     {
-        $dbConnection = new DBConnection();
-        $conn = $dbConnection->getConnection();
-
-        if ($conn === null) {
+        if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu để kiểm tra mã sinh viên.');
         }
 
-        [$nameColumn, $classColumn] = $this->getStudentColumns($conn);
-        $sql = "SELECT id, student_code, $nameColumn AS student_name,
-                       $classColumn AS student_class
-                FROM students
-                WHERE student_code = :student_code";
-        $stmt = $conn->prepare($sql);
-        $stmt->execute(['student_code' => $studentCode]);
-
-        $student = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $student ?: null;
+        $stmt = $this->conn->prepare("SELECT id, student_code, full_name AS student_name, COALESCE(class_name, '') AS student_class, class_id FROM students WHERE student_code = :student_code");
+        $stmt->execute([':student_code' => strtoupper(trim($studentCode))]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
     public function getSubjectByCode($subjectCode)
     {
-        $dbConnection = new DBConnection();
-        $conn = $dbConnection->getConnection();
-
-        if ($conn === null) {
+        if ($this->conn === null) {
             return null;
         }
 
-        $stmt = $conn->prepare("SELECT * FROM subjects WHERE UPPER(code) = :code");
-        $stmt->execute(['code' => strtoupper(trim($subjectCode))]);
+        $stmt = $this->conn->prepare("SELECT * FROM subjects WHERE UPPER(code) = :code");
+        $stmt->execute([':code' => strtoupper(trim($subjectCode))]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
-    public function getSubjectById($subjectId)
-    {
-        $dbConnection = new DBConnection();
-        $conn = $dbConnection->getConnection();
-
-        if ($conn === null) {
-            return null;
-        }
-
-        $stmt = $conn->prepare("SELECT * FROM subjects WHERE id = :id");
-        $stmt->execute(['id' => $subjectId]);
-        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-    }
-
-    /**
-     * Kiem tra xem sinh vien da co ban ghi diem cho mon hoc nay chua
-     */
     public function hasGradeForSubject($studentId, $subjectId, $excludeId = null)
     {
-        $dbConnection = new DBConnection();
-        $conn = $dbConnection->getConnection();
-
-        if ($conn === null) {
+        if ($this->conn === null) {
             return false;
         }
 
         $sql = "SELECT COUNT(*) FROM grades WHERE student_id = :student_id AND subject_id = :subject_id";
-        $params = [
-            'student_id' => $studentId,
-            'subject_id' => $subjectId
-        ];
-
+        $params = [':student_id' => $studentId, ':subject_id' => $subjectId];
         if (!empty($excludeId)) {
             $sql .= " AND id != :exclude_id";
-            $params['exclude_id'] = $excludeId;
+            $params[':exclude_id'] = $excludeId;
         }
 
-        $stmt = $conn->prepare($sql);
+        $stmt = $this->conn->prepare($sql);
         $stmt->execute($params);
-
         return ((int)$stmt->fetchColumn()) > 0;
+    }
+
+    // [TV3 - SP] Them / Cap nhat diem qua sp_upsert_grade (kiem tra quyen GV & khoa diem)
+    public function upsertGrade($studentId, $subjectId, $semester, $score, $actorRole, $teacherId = null)
+    {
+        if ($this->conn === null) {
+            throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
+        }
+        $stmt = $this->conn->prepare("CALL sp_upsert_grade(:sid, :subid, :sem, :score, :role, :tid)");
+        $stmt->execute([
+            ':sid'   => (int)$studentId,
+            ':subid' => (int)$subjectId,
+            ':sem'   => $semester ?: '2025-1',
+            ':score' => (float)$score,
+            ':role'  => $actorRole,
+            ':tid'   => $teacherId ? (int)$teacherId : null,
+        ]);
+        $stmt->closeCursor();
     }
 
     public function addGrade(Grade $grade)
     {
-        $dbConnection = new DBConnection();
-
-        if ($dbConnection != null) {
-            $conn = $dbConnection->getConnection();
-
-            if ($conn != null) {
-                $sql = "INSERT INTO grades (student_id, subject_id, score)
-                        VALUES (:student_id, :subject_id, :score)";
-
-                $stmt = $conn->prepare($sql);
-
-                $stmt->execute([
-                    'student_id' => $grade->getStudentId(),
-                    'subject_id' => $grade->getSubjectId(),
-                    'score' => $grade->getScore()
-                ]);
-            }
-        }
+        $this->upsertGrade(
+            $grade->getStudentId(),
+            $grade->getSubjectId(),
+            '2025-1',
+            $grade->getScore(),
+            $_SESSION['user_role'] ?? 'admin',
+            $_SESSION['teacher_id'] ?? null
+        );
     }
 
     public function updateGrade(Grade $grade)
     {
-        $dbConnection = new DBConnection();
-
-        if ($dbConnection != null) {
-            $conn = $dbConnection->getConnection();
-
-            if ($conn != null) {
-                $sql = "UPDATE grades
-                        SET student_id = :student_id,
-                            subject_id = :subject_id,
-                            score = :score
-                        WHERE id = :id";
-
-                $stmt = $conn->prepare($sql);
-
-                $stmt->execute([
-                    'student_id' => $grade->getStudentId(),
-                    'subject_id' => $grade->getSubjectId(),
-                    'score' => $grade->getScore(),
-                    'id' => $grade->getId()
-                ]);
-            }
+        if ($this->conn === null) {
+            throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
+        $role = $_SESSION['user_role'] ?? 'admin';
+        if ($role === 'teacher') {
+            $this->upsertGrade(
+                $grade->getStudentId(),
+                $grade->getSubjectId(),
+                '2025-1',
+                $grade->getScore(),
+                'teacher',
+                $_SESSION['teacher_id'] ?? null
+            );
+            return;
+        }
+        $sql = "UPDATE grades SET student_id = :student_id, subject_id = :subject_id, score = :score WHERE id = :id";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute([
+            ':student_id' => $grade->getStudentId(),
+            ':subject_id' => $grade->getSubjectId(),
+            ':score'      => $grade->getScore(),
+            ':id'         => $grade->getId(),
+        ]);
     }
 
     public function deleteGrade($id)
     {
-        $dbConnection = new DBConnection();
-
-        if ($dbConnection != null) {
-            $conn = $dbConnection->getConnection();
-
-            if ($conn != null) {
-                $sql = "DELETE FROM grades WHERE id = :id";
-                $stmt = $conn->prepare($sql);
-                $stmt->execute(['id' => $id]);
-            }
+        if ($this->conn != null) {
+            $stmt = $this->conn->prepare("DELETE FROM grades WHERE id = :id");
+            $stmt->execute([':id' => $id]);
         }
     }
 
-    private function getStudentColumns(PDO $conn)
+    // [TV3 - Transaction] Nhap diem hang loat qua sp_tx_batch_import_grades
+    public function batchImportGrades($subjectId, $semester, $payload, $changedBy)
     {
-        $stmt = $conn->query("SHOW COLUMNS FROM students");
-        $columns = $stmt->fetchAll(PDO::FETCH_COLUMN, 0);
-
-        $nameColumn = in_array('full_name', $columns, true)
-            ? 'full_name'
-            : (in_array('name', $columns, true) ? 'name' : null);
-        $classColumn = in_array('class_name', $columns, true)
-            ? 'class_name'
-            : (in_array('class', $columns, true) ? 'class' : null);
-
-        if ($nameColumn === null || $classColumn === null) {
-            throw new RuntimeException('Không tìm thấy cột họ tên hoặc lớp trong bảng students.');
+        if ($this->conn === null) {
+            throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
+        $stmt = $this->conn->prepare("CALL sp_tx_batch_import_grades(:subid, :sem, :payload, :by)");
+        $stmt->execute([
+            ':subid'   => (int)$subjectId,
+            ':sem'     => $semester ?: '2025-1',
+            ':payload' => trim($payload),
+            ':by'      => $changedBy,
+        ]);
+        $stmt->closeCursor();
+    }
 
-        return [$nameColumn, $classColumn];
+    // [TV4 - Transaction] Chot & khoa diem hoc ky qua sp_tx_lock_semester_grades
+    public function lockSemesterGrades($semester, $changedBy)
+    {
+        if ($this->conn === null) {
+            throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
+        }
+        $stmt = $this->conn->prepare("CALL sp_tx_lock_semester_grades(:sem, :by)");
+        $stmt->execute([
+            ':sem' => trim($semester),
+            ':by'  => $changedBy,
+        ]);
+        $stmt->closeCursor();
+    }
+
+    // [TV5 - SP] Bang diem ca nhan cua sinh vien dang dang nhap (Row-level security)
+    public function getStudentTranscript($userId)
+    {
+        if ($this->conn === null) {
+            return [];
+        }
+        $stmt = $this->conn->prepare("CALL sp_get_student_transcript(:uid)");
+        $stmt->execute([':uid' => (int)$userId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        return $rows;
     }
 }

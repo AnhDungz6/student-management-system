@@ -62,6 +62,11 @@
                     <span>Quản lý điểm</span>
                 </a>
 
+                <a href="?controller=report&action=index" class="menu-link">
+                    <i class="bi bi-database-check"></i>
+                    <span>Báo cáo &amp; HQTCSDL</span>
+                </a>
+
             </nav>
 
             <!-- Ho tro -->
@@ -125,10 +130,12 @@
                         </p>
                     </div>
 
+                    <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
                     <a href="?controller=addStudent" class="btn-add-student">
                         <i class="bi bi-plus-circle-fill"></i>
                         <span>Thêm sinh viên mới</span>
                     </a>
+                    <?php endif; ?>
 
                 </div>
 
@@ -214,6 +221,7 @@
                                             </td>
 
                                             <td style="text-align: center;">
+                                                <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
                                                 <div class="d-inline-flex gap-2">
 
                                                     <a href="?controller=editStudent&id=<?= urlencode((string)$student->getId()) ?>"
@@ -229,6 +237,9 @@
                                                     </a>
 
                                                 </div>
+                                                <?php else: ?>
+                                                <span class="badge bg-light text-muted border">Chỉ xem</span>
+                                                <?php endif; ?>
                                             </td>
                                         </tr>
 

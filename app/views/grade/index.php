@@ -38,6 +38,9 @@
                 <a href="?controller=grade&action=index" class="menu-link active">
                     <i class="bi bi-star"></i><span>Quản lý điểm</span>
                 </a>
+                <a href="?controller=report&action=index" class="menu-link">
+                    <i class="bi bi-database-check"></i><span>Báo cáo &amp; HQTCSDL</span>
+                </a>
             </nav>
 
 
@@ -199,9 +202,11 @@
                                                     <a href="?controller=editGrade&id=<?= urlencode((string)$grade->getId()); ?>" class="btn-action-edit" title="Chỉnh sửa điểm">
                                                         <i class="bi bi-pencil-square"></i>
                                                     </a>
+                                                    <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
                                                     <a href="?controller=deleteGrade&id=<?= urlencode((string)$grade->getId()); ?>" class="btn-action-delete" title="Xóa điểm">
                                                         <i class="bi bi-trash3"></i>
                                                     </a>
+                                                    <?php endif; ?>
                                                 </div>
                                             </td>
                                         </tr>

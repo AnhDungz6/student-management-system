@@ -7,6 +7,8 @@ class SubjectController
     {
         $subjectService = new SubjectService();
         $subjects = $subjectService->getAllSubjects();
+        $flashError = $_SESSION['flash_error'] ?? null;
+        unset($_SESSION['flash_error']);
         include APP_ROOT . '/app/views/subject/index.php';
     }
 
@@ -39,7 +41,7 @@ class SubjectController
                 header('Location: ?controller=subject&action=index');
                 exit;
             } catch (PDOException $e) {
-                $errorMessage = "Lỗi lưu dữ liệu: Mã môn học \"{$code}\" đã tồn tại!";
+                $errorMessage = 'Lỗi lưu dữ liệu: ' . $e->getMessage();
             }
         }
 
@@ -92,7 +94,7 @@ class SubjectController
                 header('Location: ?controller=subject&action=index');
                 exit;
             } catch (PDOException $e) {
-                $errorMessage = "Lỗi cập nhật: Mã môn học \"{$code}\" đã tồn tại!";
+                $errorMessage = 'Lỗi cập nhật: ' . $e->getMessage();
             }
         }
 
@@ -109,7 +111,12 @@ class SubjectController
         $subjectService = new SubjectService();
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_confirm_delete'])) {
-            $subjectService->deleteSubject($id);
+            try {
+                $subjectService->deleteSubject($id, $_SESSION['user_email'] ?? 'admin');
+            } catch (PDOException $e) {
+                // Hien thi thong bao tu Trigger trg_subjects_before_delete (va Transaction da ROLLBACK)
+                $_SESSION['flash_error'] = 'Transaction ROLLBACK — ' . ($e->errorInfo[2] ?? $e->getMessage());
+            }
             header('Location: ?controller=subject&action=index');
             exit;
         }

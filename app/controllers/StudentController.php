@@ -4,24 +4,41 @@ require_once APP_ROOT . '/app/services/StudentService.php';
 
 class StudentController
 {
-    // Danh sach sinh vien
     public function index()
     {
         $studentService = new StudentService();
-        $students = $studentService->getAllStudents();
+        $keyword        = trim($_GET['keyword'] ?? '');
+        $classId        = (int)($_GET['class_id'] ?? 0);
+
+        $classes = $studentService->getAllClasses();
+        $studentRows = $studentService->searchStudents($keyword, $classId);
+
+        // Chuyen ve mang Student de tuong thich view cu, dong thoi giu $studentRows co GPA & tin chi
+        $students = [];
+        foreach ($studentRows as $row) {
+            $students[] = new Student(
+                $row['id'],
+                $row['student_code'],
+                $row['full_name'],
+                $row['email'],
+                $row['phone'],
+                $row['class_code'] ?? '',
+                $row['date_of_birth'],
+                $row['gender']
+            );
+        }
+
         include APP_ROOT . '/app/views/student/index.php';
     }
 
-    // Hien form them sinh vien
     public function add()
     {
         include_once APP_ROOT . '/app/views/student/add.php';
     }
 
-    // Luu sinh vien moi
     public function store()
     {
-        $student_code  = trim($_POST['student_code'] ?? '');
+        $student_code  = strtoupper(trim($_POST['student_code'] ?? ''));
         $full_name     = trim($_POST['full_name'] ?? '');
         $email         = trim($_POST['email'] ?? '');
         $phone         = trim($_POST['phone'] ?? '');
@@ -30,13 +47,12 @@ class StudentController
         $gender        = trim($_POST['gender'] ?? '');
 
         if ($student_code === '' || $full_name === '') {
-            header('Location: ?controller=student&action=add');
+            echo '<script>alert("Vui lòng nhập đầy đủ mã sinh viên và họ tên!"); history.back();</script>';
             exit;
         }
 
         $studentService = new StudentService();
 
-        // Ma sinh vien bi trung -> khong them
         if ($studentService->studentCodeExists($student_code)) {
             echo '<script>alert("Mã sinh viên đã tồn tại!"); history.back();</script>';
             exit;
@@ -49,7 +65,6 @@ class StudentController
         exit;
     }
 
-    // Hien form sua sinh vien
     public function edit($id)
     {
         if (empty($id)) {
@@ -68,10 +83,9 @@ class StudentController
         include APP_ROOT . '/app/views/student/edit.php';
     }
 
-    // Cap nhat sinh vien
     public function update($id)
     {
-        $student_code  = trim($_POST['student_code'] ?? '');
+        $student_code  = strtoupper(trim($_POST['student_code'] ?? ''));
         $full_name     = trim($_POST['full_name'] ?? '');
         $email         = trim($_POST['email'] ?? '');
         $phone         = trim($_POST['phone'] ?? '');
@@ -98,7 +112,6 @@ class StudentController
         exit;
     }
 
-    // Xoa sinh vien: GET -> trang xac nhan, POST -> thuc hien xoa
     public function delete($id)
     {
         if (empty($id)) {
@@ -112,7 +125,7 @@ class StudentController
             try {
                 $studentService->deleteStudent($id);
             } catch (PDOException $e) {
-                // Vi pham rang buoc khoa ngoai (sinh vien da co diem...)
+                $_SESSION['flash_error'] = 'Không thể xóa sinh viên: ' . $e->getMessage();
             }
             header('Location: ?controller=student&action=index');
             exit;

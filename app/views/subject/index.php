@@ -61,6 +61,11 @@
                     <span>Quản lý điểm</span>
                 </a>
 
+                <a href="?controller=report&action=index" class="menu-link">
+                    <i class="bi bi-database-check"></i>
+                    <span>Báo cáo &amp; HQTCSDL</span>
+                </a>
+
             </nav>
 
             <!-- Ho tro -->
@@ -101,6 +106,11 @@
 
             <!-- NOI DUNG CHINH -->
             <main class="content">
+                <?php if (!empty($flashError)): ?>
+                    <div class="alert alert-danger mb-3">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($flashError) ?>
+                    </div>
+                <?php endif; ?>
 
                 <!-- Page Banner -->
                 <div class="page-banner">
@@ -109,10 +119,12 @@
                         <p>Quản lý danh sách các môn học, số tín chỉ và thông tin đào tạo của nhà trường</p>
                     </div>
 
+                    <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
                     <a href="?controller=addSubject" class="btn-add-subject">
                         <i class="bi bi-plus-circle-fill"></i>
                         <span>Thêm môn học mới</span>
                     </a>
+                    <?php endif; ?>
                 </div>
 
                 <!-- Table Card -->
@@ -158,6 +170,7 @@
                                                 </span>
                                             </td>
                                             <td style="text-align: center;">
+                                                <?php if (($_SESSION['user_role'] ?? '') === 'admin'): ?>
                                                 <div class="d-inline-flex gap-2">
                                                     <a href="?controller=editSubject&id=<?= $subject->getId() ?>" class="btn-action-edit" title="Chỉnh sửa môn học">
                                                         <i class="bi bi-pencil-square"></i>
@@ -166,6 +179,9 @@
                                                         <i class="bi bi-trash3"></i>
                                                     </a>
                                                 </div>
+                                                <?php else: ?>
+                                                <span class="badge bg-light text-muted border">Chỉ xem</span>
+                                                <?php endif; ?>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
