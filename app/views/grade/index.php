@@ -32,6 +32,9 @@
                         <i class="bi bi-table me-1"></i>Nhập điểm hàng loạt
                     </button>
                     <?php if ($isAdmin): ?>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-semibold px-3 rounded-3" data-bs-toggle="modal" data-bs-target="#semesterModal">
+                        <i class="bi bi-calendar3 me-1"></i>Học kỳ
+                    </button>
                     <button type="button" class="btn btn-sm btn-outline-warning fw-semibold px-3" style="border-radius:10px;" data-bs-toggle="modal" data-bs-target="#lockSemesterModal">
                         <i class="bi bi-lock-fill me-1"></i>Khóa điểm học kỳ
                     </button>
@@ -172,7 +175,7 @@
                                                 <?php else: ?>
                                                     <span class="btn btn-sm btn-light text-muted disabled" style="border-radius:10px;" title="Điểm đã khóa"><i class="bi bi-lock"></i></span>
                                                 <?php endif; ?>
-                                                <?php if ($isAdmin): ?>
+                                                <?php if ($isAdmin && !$isLocked): ?>
                                                     <a href="?controller=deleteGrade&id=<?= (int)$g['id'] ?>" class="btn-action-delete" title="Xóa điểm">
                                                         <i class="bi bi-trash3"></i>
                                                     </a>
@@ -223,7 +226,9 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-semibold">Học kỳ</label>
-                            <input type="text" name="semester" class="form-control form-control-sm" style="border-radius:10px; height:38px;" value="<?= htmlspecialchars($selectedSemester ?: '2025-1') ?>" required>
+                            <select name="semester" class="form-select" required>
+                                <?php include APP_ROOT . '/app/views/grade/semester_options.php'; ?>
+                            </select>
                         </div>
                     </div>
 
@@ -254,6 +259,38 @@
 
 <?php if ($isAdmin): ?>
 <!-- MODAL KHOA DIEM HOC KY -->
+<div class="modal fade" id="semesterModal" tabindex="-1" aria-labelledby="semesterTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content rounded-4" method="post" action="?controller=grade&action=createSemester">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="semesterTitle">Quản lý học kỳ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <div class="modal-body">
+                <?php foreach ($semesters as $term): ?>
+                    <div class="d-flex justify-content-between border-bottom py-2">
+                        <strong><?= htmlspecialchars($term) ?></strong>
+                        <?php if (in_array($term, $openSemesters, true)): ?>
+                            <span class="text-success">Đang mở</span>
+                        <?php else: ?>
+                            <span class="text-muted"><i class="bi bi-lock"></i> Đã khóa</span>
+                        <?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+                <label class="form-label fw-semibold mt-4" for="newTerm">Mã học kỳ mới</label>
+                <input class="form-control" id="newTerm" name="semester_code" placeholder="Ví dụ 2025-2" pattern="[0-9]{4}-[1-9]" required>
+                <div class="row g-2 mt-1">
+                    <label class="col">Bắt đầu<input type="date" name="start_date" class="form-control"></label>
+                    <label class="col">Kết thúc<input type="date" name="end_date" class="form-control"></label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
+                <button type="submit" class="btn-purple-solid">Tạo học kỳ</button>
+            </div>
+        </form>
+    </div>
+</div>
 <div class="modal fade" id="lockSemesterModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow" style="border-radius:16px;">
@@ -263,9 +300,11 @@
             </div>
             <form method="POST" action="?controller=grade&action=lockSemester">
                 <div class="modal-body">
-                    <p class="small text-muted">Sau khi chốt sổ điểm, toàn bộ bản ghi điểm thuộc học kỳ được chọn sẽ chuyển sang trạng thái <strong>Đã khóa</strong> và không thể chỉnh sửa.</p>
+                    <p class="small text-muted">Sau khi chốt sổ điểm, toàn bộ bản ghi điểm thuộc học kỳ được chọn sẽ chuyển sang trạng thái <strong>Đã khóa</strong> và không thể thêm, sửa hoặc xóa điểm.</p>
                     <label class="form-label small fw-semibold">Chọn học kỳ cần chốt</label>
-                    <input type="text" name="semester" class="form-control" style="border-radius:10px;" value="2025-1" required>
+                    <select name="semester" class="form-select" required>
+                                <?php include APP_ROOT . '/app/views/grade/semester_options.php'; ?>
+                            </select>
                 </div>
                 <div class="modal-footer border-top">
                     <button type="button" class="btn btn-light" style="border-radius:10px;" data-bs-dismiss="modal">Hủy</button>
@@ -279,34 +318,57 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script>
-    const studentsByClass = <?= json_encode($studentsByClass, JSON_UNESCAPED_UNICODE) ?>;
-    const batchClassSelect = document.getElementById('batchClassSelect');
-    const batchBody = document.getElementById('batchStudentTableBody');
+    const studentsByClass = <?= json_encode($studentsByClass, JSON_HEX_TAG) ?>;
+    const assignments = <?= json_encode($batchAssignments, JSON_HEX_TAG) ?>;
+    const modal = document.getElementById('batchImportModal');
+    const batchClass = modal.querySelector('#batchClassSelect');
+    const batchSubject = modal.querySelector('[name="subject_id"]');
+    const batchTerm = modal.querySelector('[name="semester"]');
+    const batchBody = modal.querySelector('#batchStudentTableBody');
+
+    function filterOptions(select, allowed) {
+        for (const option of select.options) {
+            option.hidden = option.disabled = !allowed(option.value);
+        }
+        if (!select.selectedOptions.length || select.selectedOptions[0].disabled) {
+            select.selectedIndex = Array.from(select.options).findIndex(option => !option.disabled);
+        }
+    }
 
     function renderBatchStudents() {
-        if (!batchClassSelect || !batchBody) return;
-        const cls = batchClassSelect.value;
-        const list = studentsByClass[cls] || [];
-        if (list.length === 0) {
-            batchBody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-3">Lớp này chưa có sinh viên nào.</td></tr>';
+        if (assignments !== null) {
+            const classes = assignments[batchTerm.value] || {};
+            filterOptions(batchClass, code => Object.hasOwn(classes, code));
+            const subjects = classes[batchClass.value] || [];
+            filterOptions(batchSubject, id => subjects.includes(Number(id)));
+        }
+        const list = studentsByClass[batchClass.value] || [];
+        batchBody.replaceChildren();
+        if (!list.length || !batchTerm.value || !batchSubject.value) {
+            const cell = batchBody.insertRow().insertCell();
+            cell.colSpan = 3;
+            cell.className = 'text-center text-muted py-3';
+            cell.textContent = 'Chưa có lớp, môn hoặc sinh viên phù hợp trong học kỳ này.';
             return;
         }
-        batchBody.innerHTML = list.map(sv => `
-            <tr>
-                <td><span class="badge-code">${sv.code}</span></td>
-                <td class="fw-semibold">${sv.name}</td>
-                <td>
-                    <input type="number" name="scores[${sv.code}]" class="form-control form-control-sm"
-                           style="border-radius:8px;" min="0" max="10" step="0.01" placeholder="Nhập điểm...">
-                </td>
-            </tr>
-        `).join('');
+        for (const student of list) {
+            const row = batchBody.insertRow();
+            const badge = document.createElement('span');
+            badge.className = 'badge-code';
+            badge.textContent = student.code;
+            row.insertCell().append(badge);
+            row.insertCell().textContent = student.name;
+            const input = document.createElement('input');
+            Object.assign(input, {type:'number', min:'0', max:'10', step:'0.01',
+                name:'scores[' + student.code + ']', placeholder:'Nhập điểm',
+                className:'form-control form-control-sm rounded-3'});
+            row.insertCell().append(input);
+        }
     }
 
-    if (batchClassSelect) {
-        batchClassSelect.addEventListener('change', renderBatchStudents);
-        renderBatchStudents();
-    }
+    batchClass.addEventListener('change', renderBatchStudents);
+    batchTerm.addEventListener('change', renderBatchStudents);
+    renderBatchStudents();
 </script>
 </body>
 </html>

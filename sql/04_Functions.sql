@@ -1,8 +1,45 @@
 -- ============================================================================
 -- 04_Functions.sql
--- 5 Scalar Functions (TV1 -> TV5) viết bằng T-SQL
+-- 5 hàm vô hướng, 1 hàm trả bảng và 2 View giới hạn phạm vi dữ liệu
 -- ============================================================================
 USE StudyHub_HQTCSDL;
+GO
+
+-- Tài khoản SQL dùng chung theo vai trò. Xác minh người cụ thể qua phiên do user_auth cấp.
+CREATE OR ALTER FUNCTION dbo.fn_session_user()
+RETURNS TABLE AS RETURN (
+    SELECT u.id AS user_id, u.role, u.email, t.id AS teacher_id
+    FROM dbo.app_sessions a
+    JOIN dbo.users u ON u.id=a.user_id
+    LEFT JOIN dbo.teachers t ON t.user_id=u.id
+    WHERE a.token_hash=HASHBYTES('SHA2_256', CONVERT(VARCHAR(64), SESSION_CONTEXT(N'app_token')))
+      AND a.expires_at > SYSUTCDATETIME()
+      AND USER_NAME()=CONCAT(N'user_',u.role)
+);
+GO
+
+-- Hai View phụ trợ để các hàm tính GPA, tỷ lệ đạt cũng dùng cùng phạm vi.
+CREATE OR ALTER VIEW dbo.v_visible_students AS
+SELECT s.* FROM dbo.students s
+WHERE USER_NAME() IN (N'dbo',N'user_admin') OR EXISTS (
+    SELECT 1 FROM dbo.fn_session_user() a
+    WHERE (a.role='student' AND a.user_id=s.user_id)
+       OR (a.role='teacher' AND EXISTS (
+           SELECT 1 FROM dbo.teaching_assignments ta
+           WHERE ta.teacher_id=a.teacher_id AND ta.class_id=s.class_id))
+);
+GO
+CREATE OR ALTER VIEW dbo.v_visible_grades AS
+SELECT g.* FROM dbo.grades g
+JOIN dbo.students s ON s.id=g.student_id
+WHERE USER_NAME() IN (N'dbo',N'user_admin') OR EXISTS (
+    SELECT 1 FROM dbo.fn_session_user() a
+    WHERE (a.role='student' AND a.user_id=s.user_id)
+       OR (a.role='teacher' AND EXISTS (
+           SELECT 1 FROM dbo.teaching_assignments ta
+           WHERE ta.teacher_id=a.teacher_id AND ta.class_id=s.class_id
+             AND ta.subject_id=g.subject_id AND ta.semester=g.semester))
+);
 GO
 
 -- [TV1 - Function 1] Đếm số sinh viên hiện tại trong một lớp
@@ -12,7 +49,7 @@ AS
 BEGIN
     DECLARE @v_total INT = 0;
     SELECT @v_total = COUNT(*)
-    FROM dbo.students
+    FROM dbo.v_visible_students
     WHERE class_id = @p_class_id;
     RETURN ISNULL(@v_total, 0);
 END;
@@ -29,7 +66,7 @@ BEGIN
     SELECT
         @v_total  = COUNT(*),
         @v_passed = ISNULL(SUM(CASE WHEN score >= 4.00 THEN 1 ELSE 0 END), 0)
-    FROM dbo.grades
+    FROM dbo.v_visible_grades
     WHERE subject_id = @p_subject_id;
 
     IF @v_total = 0
@@ -67,7 +104,7 @@ BEGIN
     SELECT
         @v_weighted_sum  = ISNULL(SUM(g.score * sub.credits), 0.00),
         @v_total_credits = ISNULL(SUM(sub.credits), 0)
-    FROM dbo.grades g
+    FROM dbo.v_visible_grades g
     INNER JOIN dbo.subjects sub ON sub.id = g.subject_id
     WHERE g.student_id = @p_student_id;
 

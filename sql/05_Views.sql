@@ -22,9 +22,9 @@ SELECT
     COUNT(g.id) AS total_subjects,
     ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN sub.credits ELSE 0 END), 0) AS earned_credits,
     dbo.fn_calc_student_gpa(s.id) AS gpa
-FROM dbo.students s
+FROM dbo.v_visible_students s
 LEFT JOIN dbo.classes  c   ON c.id   = s.class_id
-LEFT JOIN dbo.grades   g   ON g.student_id = s.id
+LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
 GROUP BY
     s.id, s.user_id, s.student_code, s.full_name, s.email, s.phone,
@@ -38,13 +38,14 @@ SELECT
     sub.code,
     sub.name,
     sub.credits,
-    COUNT(g.id) AS student_count,
+    COUNT(DISTINCT g.student_id) AS student_count,
+    COUNT(g.id) AS grade_count,
     CAST(ISNULL(ROUND(AVG(g.score), 2), 0.00) AS DECIMAL(4,2)) AS avg_score,
     ISNULL(MAX(g.score), 0.00) AS max_score,
     ISNULL(MIN(g.score), 0.00) AS min_score,
     dbo.fn_get_subject_pass_rate(sub.id) AS pass_rate
 FROM dbo.subjects sub
-LEFT JOIN dbo.grades g ON g.subject_id = sub.id
+LEFT JOIN dbo.v_visible_grades g ON g.subject_id = sub.id
 GROUP BY sub.id, sub.code, sub.name, sub.credits;
 GO
 
@@ -68,8 +69,8 @@ SELECT
     CASE WHEN g.score >= 4.00 THEN N'Đạt' ELSE N'Trượt' END AS result_label,
     g.status,
     g.updated_at
-FROM dbo.grades g
-INNER JOIN dbo.students s   ON s.id   = g.student_id
+FROM dbo.v_visible_grades g
+INNER JOIN dbo.v_visible_students s   ON s.id   = g.student_id
 LEFT  JOIN dbo.classes  c   ON c.id   = s.class_id
 INNER JOIN dbo.subjects sub ON sub.id = g.subject_id;
 GO
@@ -93,9 +94,9 @@ SELECT
         WHEN dbo.fn_calc_student_gpa(s.id) >= 5.00 THEN N'Trung bình'
         ELSE N'Yếu'
     END AS academic_rank
-FROM dbo.students s
+FROM dbo.v_visible_students s
 LEFT JOIN dbo.classes  c   ON c.id   = s.class_id
-LEFT JOIN dbo.grades   g   ON g.student_id = s.id
+LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
 GROUP BY s.id, s.student_code, s.full_name, s.class_id, c.class_code, s.class_name;
 GO

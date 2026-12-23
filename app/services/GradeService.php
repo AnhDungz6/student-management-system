@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 require_once APP_ROOT . '/app/libs/DbConnection.php';
 require_once APP_ROOT . '/app/models/Grade.php';
 
@@ -88,17 +88,26 @@ class GradeService
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function getAvailableSemesters()
+    public function getAvailableSemesters($openOnly = false)
     {
-        if ($this->conn === null) {
-            return ['2025-1'];
+        if (!$this->conn) return [];
+        $sql = "SELECT semester_code FROM dbo.semesters"
+             . ($openOnly ? " WHERE status='open'" : "")
+             . " ORDER BY semester_code DESC";
+        return $this->conn->query($sql)->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function createSemester($code, $start, $end)
+    {
+        if (!preg_match('/^[0-9]{4}-[1-9]$/D', $code)) {
+            throw new InvalidArgumentException('Mã học kỳ phải có dạng năm-kỳ, ví dụ 2025-2.');
         }
-        $stmt = $this->conn->query("SELECT DISTINCT semester FROM dbo.grades ORDER BY semester DESC");
-        $sems = $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
-        if (!in_array('2025-1', $sems, true)) {
-            array_unshift($sems, '2025-1');
+        if ($start && $end && $start > $end) {
+            throw new InvalidArgumentException('Ngày kết thúc phải từ ngày bắt đầu trở đi.');
         }
-        return $sems;
+        $stmt = $this->conn->prepare("INSERT dbo.semesters (semester_code,semester_name,start_date,end_date)
+                                     VALUES (:code,:name,:start,:end)");
+        $stmt->execute([':code'=>$code, ':name'=>'Học kỳ '.$code, ':start'=>$start ?: null, ':end'=>$end ?: null]);
     }
 
     public function getAllClasses($role = 'admin', $teacherId = null)
@@ -171,7 +180,7 @@ class GradeService
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu để kiểm tra mã sinh viên.');
         }
 
-        $stmt = $this->conn->prepare("SELECT id, student_code, full_name AS student_name, COALESCE(class_name, N'') AS student_class, class_id FROM dbo.students WHERE student_code = :student_code");
+        $stmt = $this->conn->prepare("SELECT id, student_code, full_name AS student_name, COALESCE(class_name, N'') AS student_class, class_id FROM dbo.v_visible_students WHERE student_code = :student_code");
         $stmt->execute([':student_code' => strtoupper(trim($studentCode))]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
@@ -193,7 +202,7 @@ class GradeService
             return false;
         }
 
-        $sql    = "SELECT COUNT(*) FROM dbo.grades WHERE student_id = :student_id AND subject_id = :subject_id AND semester = :semester";
+        $sql    = "SELECT COUNT(*) FROM dbo.v_visible_grades WHERE student_id = :student_id AND subject_id = :subject_id AND semester = :semester";
         $params = [
             ':student_id' => (int)$studentId,
             ':subject_id' => (int)$subjectId,
@@ -219,7 +228,7 @@ class GradeService
         $stmt->execute([
             ':sid'   => (int)$studentId,
             ':subid' => (int)$subjectId,
-            ':sem'   => trim((string)$semester) ?: '2025-1',
+            ':sem'   => trim((string)$semester),
             ':score' => (float)$score,
             ':role'  => $actorRole,
             ':tid'   => $teacherId ? (int)$teacherId : null,
@@ -256,15 +265,8 @@ class GradeService
             );
             return;
         }
-        $sql  = "UPDATE dbo.grades SET student_id = :student_id, subject_id = :subject_id, semester = :semester, score = :score WHERE id = :id";
-        $stmt = $this->conn->prepare($sql);
-        $stmt->execute([
-            ':student_id' => (int)$grade->getStudentId(),
-            ':subject_id' => (int)$grade->getSubjectId(),
-            ':semester'   => $grade->getSemester(),
-            ':score'      => (float)$grade->getScore(),
-            ':id'         => (int)$grade->getId(),
-        ]);
+        $stmt = $this->conn->prepare("UPDATE dbo.grades SET score = :score WHERE id = :id");
+        $stmt->execute([':score' => (float)$grade->getScore(), ':id' => (int)$grade->getId()]);
     }
 
     public function deleteGrade($id)
@@ -284,7 +286,7 @@ class GradeService
         $stmt = $this->conn->prepare("EXEC dbo.sp_tx_batch_import_grades :subid, :sem, :payload, :by, :role, :tid");
         $stmt->execute([
             ':subid'   => (int)$subjectId,
-            ':sem'     => trim((string)$semester) ?: '2025-1',
+            ':sem'     => trim((string)$semester),
             ':payload' => trim($payload),
             ':by'      => $changedBy,
             ':role'    => $actorRole,

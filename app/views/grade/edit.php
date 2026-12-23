@@ -44,7 +44,7 @@
                             <label for="student_code" class="form-label-custom">Mã sinh viên <span class="text-danger">*</span></label>
                             <div class="input-wrapper">
                                 <span class="input-icon"><i class="bi bi-person-vcard"></i></span>
-                                <input type="text" class="form-input-custom" id="student_code" name="student_code"
+                                <input type="text" class="form-input-custom" id="student_code" name="student_code" readonly
                                     value="<?= htmlspecialchars($studentCode ?? (string)$grade->getStudentCode()) ?>" required>
                             </div>
                         </div>
@@ -53,7 +53,7 @@
                             <label for="subject_code" class="form-label-custom">Mã môn học <span class="text-danger">*</span></label>
                             <div class="input-wrapper">
                                 <span class="input-icon"><i class="bi bi-book"></i></span>
-                                <input type="text" class="form-input-custom" id="subject_code" name="subject_code"
+                                <input type="text" class="form-input-custom" id="subject_code" name="subject_code" readonly
                                     value="<?= htmlspecialchars($subjectCode ?? (string)($grade->getSubjectCode() ?? '')) ?>"
                                     placeholder="Nhập mã môn học đã tồn tại" required>
                             </div>
@@ -63,7 +63,7 @@
                             <label for="semester" class="form-label-custom">Học kỳ <span class="text-danger">*</span></label>
                             <div class="input-wrapper">
                                 <span class="input-icon"><i class="bi bi-calendar3"></i></span>
-                                <input type="text" class="form-input-custom" id="semester" name="semester"
+                                <input type="text" class="form-input-custom" id="semester" name="semester" readonly
                                     value="<?= htmlspecialchars($semester ?? (string)$grade->getSemester()) ?>"
                                     placeholder="Ví dụ: 2025-1" required>
                             </div>

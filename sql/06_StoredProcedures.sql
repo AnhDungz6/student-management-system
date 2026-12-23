@@ -1,7 +1,7 @@
 -- ============================================================================
 -- 06_StoredProcedures.sql
--- 6 Stored Procedures nghiệp vụ & bảo mật (TV1 -> TV5 + đổi mật khẩu)
--- Sử dụng SET NOCOUNT ON và WITH EXECUTE AS OWNER để đảm bảo RBAC chặt chẽ
+-- 6 thủ tục nghiệp vụ và 2 thủ tục quản lý phiên
+-- Giữ ngữ cảnh người gọi để xác minh vai trò SQL và phiên cá nhân.
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -10,7 +10,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_search_students
     @p_keyword  NVARCHAR(100) = N'',
     @p_class_id INT           = 0
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -36,13 +35,13 @@ CREATE OR ALTER PROCEDURE dbo.sp_assign_teacher_subject
     @p_subject_id INT,
     @p_class_id   INT,
     @p_semester   VARCHAR(20) = '2025-1'
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
-        SET @p_semester = '2025-1';
+    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
+        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+
 
     IF EXISTS (
         SELECT 1
@@ -69,7 +68,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_upsert_grade
     @p_score      DECIMAL(4,2),
     @p_actor_role VARCHAR(20),
     @p_teacher_id INT          = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -78,8 +76,15 @@ BEGIN
     DECLARE @v_grade_id INT         = NULL;
     DECLARE @v_status   VARCHAR(20) = NULL;
 
-    IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
-        SET @p_semester = '2025-1';
+    -- Không chấp nhận vai trò hoặc mã giảng viên tự khai qua tham số.
+    IF USER_NAME() <> N'dbo' AND NOT EXISTS (
+        SELECT 1 FROM dbo.fn_session_user()
+        WHERE role=@p_actor_role AND (role='admin' OR (role='teacher' AND teacher_id=@p_teacher_id))
+    )
+        THROW 50052, N'Phiên đăng nhập không hợp lệ hoặc không khớp người nhập điểm.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
+        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+
 
     IF @p_score < 0 OR @p_score > 10
         THROW 50011, N'Điểm số phải nằm trong khoảng từ 0 đến 10!', 1;
@@ -128,7 +133,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_get_class_report
     @p_class_id INT         = 0,
     @p_semester VARCHAR(20) = '2025-1'
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -146,8 +150,8 @@ BEGIN
         ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN 1 ELSE 0 END), 0) AS passed_count,
         ISNULL(SUM(CASE WHEN g.score < 4.00 THEN 1 ELSE 0 END), 0)  AS failed_count
     FROM dbo.classes c
-    LEFT JOIN dbo.students s ON s.class_id = c.id
-    LEFT JOIN dbo.grades   g ON g.student_id = s.id
+    LEFT JOIN dbo.v_visible_students s ON s.class_id = c.id
+    LEFT JOIN dbo.v_visible_grades   g ON g.student_id = s.id
         AND (@p_semester = '' OR g.semester = @p_semester)
     WHERE (@p_class_id IS NULL OR @p_class_id = 0 OR c.id = @p_class_id)
     GROUP BY c.id, c.class_code, c.class_name, c.current_students, c.max_students
@@ -156,29 +160,15 @@ END;
 GO
 
 -- [TV5 - Procedure 5] Lấy bảng điểm & hồ sơ cá nhân của đúng sinh viên đang đăng nhập
--- Xác minh danh tính bằng ORIGINAL_LOGIN() và SESSION_CONTEXT(N'app_current_user')
+-- Chỉ nhận danh tính từ phiên còn hiệu lực.
 CREATE OR ALTER PROCEDURE dbo.sp_get_student_transcript
     @p_user_id INT
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_user_email   NVARCHAR(100) = NULL;
-    DECLARE @v_session_user NVARCHAR(100) = CAST(SESSION_CONTEXT(N'app_current_user') AS NVARCHAR(100));
-
-    SELECT TOP 1 @v_user_email = email
-    FROM dbo.users
-    WHERE id = @p_user_id;
-
-    IF ORIGINAL_LOGIN() = N'studyhub_student'
-    BEGIN
-        IF @v_session_user IS NULL OR @v_user_email IS NULL
-           OR LOWER(@v_session_user) <> LOWER(@v_user_email)
-        BEGIN
-            THROW 50015, N'Không được phép truy xuất bảng điểm của sinh viên khác!', 1;
-        END
-    END
+    IF USER_NAME() <> N'dbo' AND NOT EXISTS (SELECT 1 FROM dbo.fn_session_user() WHERE user_id=@p_user_id AND role='student')
+        THROW 50015, N'Không được phép truy xuất bảng điểm của sinh viên khác!', 1;
 
     -- Result Set 1: Bảng điểm cá nhân của đúng sinh viên
     SELECT *
@@ -201,30 +191,16 @@ CREATE OR ALTER PROCEDURE dbo.sp_change_user_password
     @p_user_id       INT,
     @p_new_pass_hash NVARCHAR(255),
     @p_changed_by    NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_target_email NVARCHAR(100) = NULL;
-    DECLARE @v_caller_email NVARCHAR(100) = COALESCE(
-        NULLIF(CAST(SESSION_CONTEXT(N'app_current_user') AS NVARCHAR(100)), N''),
-        NULLIF(@p_changed_by, N'')
-    );
-
-    SELECT TOP 1 @v_target_email = email
-    FROM dbo.users
-    WHERE id = @p_user_id;
-
-    IF @v_target_email IS NULL
+    DECLARE @v_caller_email NVARCHAR(100);
+    SELECT @v_caller_email=email FROM dbo.fn_session_user() WHERE user_id=@p_user_id;
+    IF USER_NAME() <> N'dbo' AND @v_caller_email IS NULL
+        THROW 50017, N'Bạn chỉ được phép đổi mật khẩu cho chính tài khoản của mình!', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.users WHERE id=@p_user_id)
         THROW 50016, N'Tài khoản cần đổi mật khẩu không tồn tại!', 1;
-
-    -- Khi kết nối bằng tài khoản sinh viên hoặc giảng viên, chỉ được đổi mật khẩu của chính mình
-    IF ORIGINAL_LOGIN() IN (N'studyhub_student', N'studyhub_teacher')
-    BEGIN
-        IF @v_caller_email IS NULL OR LOWER(@v_caller_email) <> LOWER(@v_target_email)
-            THROW 50017, N'Bạn chỉ được phép đổi mật khẩu cho chính tài khoản của mình!', 1;
-    END
 
     UPDATE dbo.users
     SET password = @p_new_pass_hash
@@ -232,5 +208,24 @@ BEGIN
 
     INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
     VALUES ('users', 'CHANGE_PASSWORD', @p_user_id, N'***', N'PASSWORD_UPDATED', COALESCE(@v_caller_email, ORIGINAL_LOGIN()));
+END;
+GO
+
+-- Chỉ user_auth có quyền cấp và thu hồi phiên sau khi PHP xác minh mật khẩu.
+CREATE OR ALTER PROCEDURE dbo.sp_open_session @user_id INT, @token VARCHAR(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @token IS NULL OR LEN(@token)<>64 THROW 50050, N'Mã phiên không hợp lệ.', 1;
+    DELETE FROM dbo.app_sessions WHERE expires_at <= SYSUTCDATETIME();
+    INSERT dbo.app_sessions(token_hash,user_id,expires_at)
+    VALUES(HASHBYTES('SHA2_256',@token),@user_id,DATEADD(HOUR,8,SYSUTCDATETIME()));
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_close_session @token VARCHAR(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE FROM dbo.app_sessions WHERE token_hash=HASHBYTES('SHA2_256',@token);
 END;
 GO

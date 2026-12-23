@@ -83,13 +83,32 @@ class UserService
         $teacherId = ($user->getRole() === 'teacher') ? $this->getTeacherIdByUserId($user->getId()) : null;
         $studentId = ($user->getRole() === 'student') ? $this->getStudentIdByUserId($user->getId()) : null;
 
+        $token = bin2hex(random_bytes(32));
+        try {
+            $stmt = $this->conn->prepare('EXEC dbo.sp_open_session :uid, :token');
+            $stmt->execute([':uid' => $user->getId(), ':token' => $token]);
+            $stmt->closeCursor();
+        } catch (PDOException $e) {
+            return ['success' => false, 'message' => 'Không tạo được phiên đăng nhập. Hãy kiểm tra kết nối và phiên bản CSDL.'];
+        }
+
         return [
+            'db_token'   => $token,
             'success'    => true,
             'message'    => 'Đăng nhập thành công!',
             'user'       => $user,
             'teacher_id' => $teacherId,
             'student_id' => $studentId,
         ];
+    }
+
+    public function closeSession($token)
+    {
+        if ($this->conn && $token) {
+            $stmt = $this->conn->prepare('EXEC dbo.sp_close_session :token');
+            $stmt->execute([':token' => $token]);
+            $stmt->closeCursor();
+        }
     }
 
     // Đổi mật khẩu cá nhân thông qua Stored Procedure sp_change_user_password theo đúng login vai trò

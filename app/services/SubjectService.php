@@ -158,7 +158,7 @@ class SubjectService
             ':tid' => (int)$teacherId,
             ':sid' => (int)$subjectId,
             ':cid' => (int)$classId,
-            ':sem' => trim($semester) ?: '2025-1',
+            ':sem' => trim($semester),
         ]);
         $stmt->closeCursor();
     }

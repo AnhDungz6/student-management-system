@@ -2,6 +2,8 @@
 require_once APP_ROOT . '/app/services/ReportService.php';
 require_once APP_ROOT . '/app/services/SubjectService.php';
 
+require_once APP_ROOT . '/app/services/GradeService.php';
+
 class AssignmentController
 {
     public function index()
@@ -9,6 +11,7 @@ class AssignmentController
         $reportService  = new ReportService();
         $subjectService = new SubjectService();
 
+        $openSemesters = (new GradeService())->getAvailableSemesters(true);
         $assignments  = $reportService->getTeachingAssignments('admin');
         $teachers     = $reportService->getAllTeachers();
         $classes      = $reportService->getAllClasses('admin');
@@ -28,7 +31,7 @@ class AssignmentController
                     (int)($_POST['teacher_id'] ?? 0),
                     (int)($_POST['subject_id'] ?? 0),
                     (int)($_POST['class_id'] ?? 0),
-                    trim($_POST['semester'] ?? '2025-1')
+                    trim($_POST['semester'] ?? '')
                 );
                 $_SESSION['flash_success'] = 'Phân công giảng dạy thành công!';
             } catch (PDOException $e) {

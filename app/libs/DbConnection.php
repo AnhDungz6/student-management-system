@@ -58,14 +58,24 @@ class DbConnection
             return;
         }
 
-        // Gắn SESSION_CONTEXT(N'app_current_user') để SP và Trigger nhận diện đúng email người thao tác
-        if ($this->conn !== null && !empty($_SESSION['user_email'])) {
+        if ($this->user !== DB_ROLE_ACCOUNTS['auth']['user']) {
             try {
-                $stmt = $this->conn->prepare("EXEC sys.sp_set_session_context @key = N'app_current_user', @value = :email");
-                $stmt->execute([':email' => $_SESSION['user_email']]);
+                $stmt = $this->conn->prepare(
+                    "DECLARE @token VARCHAR(64) = :token;
+                     EXEC sys.sp_set_session_context @key=N'app_token', @value=@token;
+                     SELECT user_id FROM dbo.fn_session_user()"
+                );
+                $stmt->execute([':token' => $_SESSION['db_token'] ?? '']);
+                $uid = $stmt->fetchColumn();
                 $stmt->closeCursor();
+                if (!$uid || (int)$uid !== (int)($_SESSION['user_id'] ?? 0)) {
+                    $this->conn = null;
+                    $this->lastError = 'Phiên đăng nhập đã hết hạn.';
+                    $_SESSION['db_expires'] = 0;
+                }
             } catch (PDOException $e) {
-                // Bỏ qua nếu phiên không cần ngữ cảnh
+                $this->conn = null;
+                $this->lastError = $e->getMessage();
             }
         }
     }

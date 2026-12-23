@@ -63,9 +63,9 @@
                             <label for="semester" class="form-label-custom">Học kỳ <span class="text-danger">*</span></label>
                             <div class="input-wrapper">
                                 <span class="input-icon"><i class="bi bi-calendar3"></i></span>
-                                <input type="text" class="form-input-custom" id="semester" name="semester"
-                                    value="<?= htmlspecialchars($semester ?? '2025-1'); ?>"
-                                    placeholder="Ví dụ: 2025-1" required>
+                                <select name="semester" class="form-input-custom" id="semester" required>
+                                <?php include APP_ROOT . '/app/views/grade/semester_options.php'; ?>
+                            </select>
                             </div>
                         </div>
 

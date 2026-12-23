@@ -29,7 +29,7 @@ GO
 
 -- ============================================================================
 -- 02_CreateTables.sql
--- Thiết kế 8 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
+-- Thiết kế 10 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -191,6 +191,52 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_audit_logs_table_time' AND object_id = OBJECT_ID(N'dbo.audit_logs'))
     CREATE INDEX idx_audit_logs_table_time ON dbo.audit_logs(table_name, changed_at DESC);
+GO
+
+-- Danh mục học kỳ. Khi nâng cấp, suy ra trạng thái từ các điểm hiện có.
+IF OBJECT_ID(N'dbo.semesters', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.semesters (
+        id INT IDENTITY PRIMARY KEY,
+        semester_code VARCHAR(20) NOT NULL UNIQUE,
+        semester_name NVARCHAR(100) NOT NULL,
+        start_date DATE NULL,
+        end_date DATE NULL,
+        status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open','locked')),
+        locked_at DATETIME2 NULL,
+        locked_by NVARCHAR(100) NULL,
+        CHECK (end_date >= start_date),
+        CHECK (LEN(TRIM(semester_code)) > 0)
+    );
+END;
+GO
+;WITH codes AS (
+    SELECT semester FROM dbo.grades UNION SELECT semester FROM dbo.teaching_assignments
+    UNION SELECT '2024-1' UNION SELECT '2024-2' UNION SELECT '2025-1'
+)
+INSERT dbo.semesters(semester_code, semester_name, status)
+SELECT c.semester, CONCAT(N'Học kỳ ', c.semester),
+       CASE WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester AND status='open') THEN 'open'
+            WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester) OR c.semester IN ('2024-1','2024-2')
+            THEN 'locked' ELSE 'open' END
+FROM codes c WHERE NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=c.semester);
+GO
+IF OBJECT_ID(N'dbo.fk_grades_semester', N'F') IS NULL
+    ALTER TABLE dbo.grades ADD CONSTRAINT fk_grades_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
+IF OBJECT_ID(N'dbo.fk_ta_semester', N'F') IS NULL
+    ALTER TABLE dbo.teaching_assignments ADD CONSTRAINT fk_ta_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
+GO
+
+-- Chỉ lưu giá trị băm của mã phiên ngẫu nhiên do ứng dụng cấp sau đăng nhập.
+IF OBJECT_ID(N'dbo.app_sessions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.app_sessions (
+        token_hash BINARY(32) PRIMARY KEY,
+        user_id INT NOT NULL REFERENCES dbo.users(id) ON DELETE CASCADE,
+        expires_at DATETIME2 NOT NULL
+    );
+    CREATE INDEX ix_app_sessions_expiry ON dbo.app_sessions(expires_at);
+END;
 GO
 GO
 
@@ -917,9 +963,46 @@ GO
 
 -- ============================================================================
 -- 04_Functions.sql
--- 5 Scalar Functions (TV1 -> TV5) viết bằng T-SQL
+-- 5 hàm vô hướng, 1 hàm trả bảng và 2 View giới hạn phạm vi dữ liệu
 -- ============================================================================
 USE StudyHub_HQTCSDL;
+GO
+
+-- Tài khoản SQL dùng chung theo vai trò. Xác minh người cụ thể qua phiên do user_auth cấp.
+CREATE OR ALTER FUNCTION dbo.fn_session_user()
+RETURNS TABLE AS RETURN (
+    SELECT u.id AS user_id, u.role, u.email, t.id AS teacher_id
+    FROM dbo.app_sessions a
+    JOIN dbo.users u ON u.id=a.user_id
+    LEFT JOIN dbo.teachers t ON t.user_id=u.id
+    WHERE a.token_hash=HASHBYTES('SHA2_256', CONVERT(VARCHAR(64), SESSION_CONTEXT(N'app_token')))
+      AND a.expires_at > SYSUTCDATETIME()
+      AND USER_NAME()=CONCAT(N'user_',u.role)
+);
+GO
+
+-- Hai View phụ trợ để các hàm tính GPA, tỷ lệ đạt cũng dùng cùng phạm vi.
+CREATE OR ALTER VIEW dbo.v_visible_students AS
+SELECT s.* FROM dbo.students s
+WHERE USER_NAME() IN (N'dbo',N'user_admin') OR EXISTS (
+    SELECT 1 FROM dbo.fn_session_user() a
+    WHERE (a.role='student' AND a.user_id=s.user_id)
+       OR (a.role='teacher' AND EXISTS (
+           SELECT 1 FROM dbo.teaching_assignments ta
+           WHERE ta.teacher_id=a.teacher_id AND ta.class_id=s.class_id))
+);
+GO
+CREATE OR ALTER VIEW dbo.v_visible_grades AS
+SELECT g.* FROM dbo.grades g
+JOIN dbo.students s ON s.id=g.student_id
+WHERE USER_NAME() IN (N'dbo',N'user_admin') OR EXISTS (
+    SELECT 1 FROM dbo.fn_session_user() a
+    WHERE (a.role='student' AND a.user_id=s.user_id)
+       OR (a.role='teacher' AND EXISTS (
+           SELECT 1 FROM dbo.teaching_assignments ta
+           WHERE ta.teacher_id=a.teacher_id AND ta.class_id=s.class_id
+             AND ta.subject_id=g.subject_id AND ta.semester=g.semester))
+);
 GO
 
 -- [TV1 - Function 1] Đếm số sinh viên hiện tại trong một lớp
@@ -929,7 +1012,7 @@ AS
 BEGIN
     DECLARE @v_total INT = 0;
     SELECT @v_total = COUNT(*)
-    FROM dbo.students
+    FROM dbo.v_visible_students
     WHERE class_id = @p_class_id;
     RETURN ISNULL(@v_total, 0);
 END;
@@ -946,7 +1029,7 @@ BEGIN
     SELECT
         @v_total  = COUNT(*),
         @v_passed = ISNULL(SUM(CASE WHEN score >= 4.00 THEN 1 ELSE 0 END), 0)
-    FROM dbo.grades
+    FROM dbo.v_visible_grades
     WHERE subject_id = @p_subject_id;
 
     IF @v_total = 0
@@ -984,7 +1067,7 @@ BEGIN
     SELECT
         @v_weighted_sum  = ISNULL(SUM(g.score * sub.credits), 0.00),
         @v_total_credits = ISNULL(SUM(sub.credits), 0)
-    FROM dbo.grades g
+    FROM dbo.v_visible_grades g
     INNER JOIN dbo.subjects sub ON sub.id = g.subject_id
     WHERE g.student_id = @p_student_id;
 
@@ -1044,9 +1127,9 @@ SELECT
     COUNT(g.id) AS total_subjects,
     ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN sub.credits ELSE 0 END), 0) AS earned_credits,
     dbo.fn_calc_student_gpa(s.id) AS gpa
-FROM dbo.students s
+FROM dbo.v_visible_students s
 LEFT JOIN dbo.classes  c   ON c.id   = s.class_id
-LEFT JOIN dbo.grades   g   ON g.student_id = s.id
+LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
 GROUP BY
     s.id, s.user_id, s.student_code, s.full_name, s.email, s.phone,
@@ -1060,13 +1143,14 @@ SELECT
     sub.code,
     sub.name,
     sub.credits,
-    COUNT(g.id) AS student_count,
+    COUNT(DISTINCT g.student_id) AS student_count,
+    COUNT(g.id) AS grade_count,
     CAST(ISNULL(ROUND(AVG(g.score), 2), 0.00) AS DECIMAL(4,2)) AS avg_score,
     ISNULL(MAX(g.score), 0.00) AS max_score,
     ISNULL(MIN(g.score), 0.00) AS min_score,
     dbo.fn_get_subject_pass_rate(sub.id) AS pass_rate
 FROM dbo.subjects sub
-LEFT JOIN dbo.grades g ON g.subject_id = sub.id
+LEFT JOIN dbo.v_visible_grades g ON g.subject_id = sub.id
 GROUP BY sub.id, sub.code, sub.name, sub.credits;
 GO
 
@@ -1090,8 +1174,8 @@ SELECT
     CASE WHEN g.score >= 4.00 THEN N'Đạt' ELSE N'Trượt' END AS result_label,
     g.status,
     g.updated_at
-FROM dbo.grades g
-INNER JOIN dbo.students s   ON s.id   = g.student_id
+FROM dbo.v_visible_grades g
+INNER JOIN dbo.v_visible_students s   ON s.id   = g.student_id
 LEFT  JOIN dbo.classes  c   ON c.id   = s.class_id
 INNER JOIN dbo.subjects sub ON sub.id = g.subject_id;
 GO
@@ -1115,9 +1199,9 @@ SELECT
         WHEN dbo.fn_calc_student_gpa(s.id) >= 5.00 THEN N'Trung bình'
         ELSE N'Yếu'
     END AS academic_rank
-FROM dbo.students s
+FROM dbo.v_visible_students s
 LEFT JOIN dbo.classes  c   ON c.id   = s.class_id
-LEFT JOIN dbo.grades   g   ON g.student_id = s.id
+LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
 GROUP BY s.id, s.student_code, s.full_name, s.class_id, c.class_code, s.class_name;
 GO
@@ -1142,8 +1226,8 @@ GO
 
 -- ============================================================================
 -- 06_StoredProcedures.sql
--- 6 Stored Procedures nghiệp vụ & bảo mật (TV1 -> TV5 + đổi mật khẩu)
--- Sử dụng SET NOCOUNT ON và WITH EXECUTE AS OWNER để đảm bảo RBAC chặt chẽ
+-- 6 thủ tục nghiệp vụ và 2 thủ tục quản lý phiên
+-- Giữ ngữ cảnh người gọi để xác minh vai trò SQL và phiên cá nhân.
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -1152,7 +1236,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_search_students
     @p_keyword  NVARCHAR(100) = N'',
     @p_class_id INT           = 0
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1178,13 +1261,13 @@ CREATE OR ALTER PROCEDURE dbo.sp_assign_teacher_subject
     @p_subject_id INT,
     @p_class_id   INT,
     @p_semester   VARCHAR(20) = '2025-1'
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
-        SET @p_semester = '2025-1';
+    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
+        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+
 
     IF EXISTS (
         SELECT 1
@@ -1211,7 +1294,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_upsert_grade
     @p_score      DECIMAL(4,2),
     @p_actor_role VARCHAR(20),
     @p_teacher_id INT          = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1220,8 +1302,15 @@ BEGIN
     DECLARE @v_grade_id INT         = NULL;
     DECLARE @v_status   VARCHAR(20) = NULL;
 
-    IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
-        SET @p_semester = '2025-1';
+    -- Không chấp nhận vai trò hoặc mã giảng viên tự khai qua tham số.
+    IF USER_NAME() <> N'dbo' AND NOT EXISTS (
+        SELECT 1 FROM dbo.fn_session_user()
+        WHERE role=@p_actor_role AND (role='admin' OR (role='teacher' AND teacher_id=@p_teacher_id))
+    )
+        THROW 50052, N'Phiên đăng nhập không hợp lệ hoặc không khớp người nhập điểm.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
+        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+
 
     IF @p_score < 0 OR @p_score > 10
         THROW 50011, N'Điểm số phải nằm trong khoảng từ 0 đến 10!', 1;
@@ -1270,7 +1359,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_get_class_report
     @p_class_id INT         = 0,
     @p_semester VARCHAR(20) = '2025-1'
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1288,8 +1376,8 @@ BEGIN
         ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN 1 ELSE 0 END), 0) AS passed_count,
         ISNULL(SUM(CASE WHEN g.score < 4.00 THEN 1 ELSE 0 END), 0)  AS failed_count
     FROM dbo.classes c
-    LEFT JOIN dbo.students s ON s.class_id = c.id
-    LEFT JOIN dbo.grades   g ON g.student_id = s.id
+    LEFT JOIN dbo.v_visible_students s ON s.class_id = c.id
+    LEFT JOIN dbo.v_visible_grades   g ON g.student_id = s.id
         AND (@p_semester = '' OR g.semester = @p_semester)
     WHERE (@p_class_id IS NULL OR @p_class_id = 0 OR c.id = @p_class_id)
     GROUP BY c.id, c.class_code, c.class_name, c.current_students, c.max_students
@@ -1298,29 +1386,15 @@ END;
 GO
 
 -- [TV5 - Procedure 5] Lấy bảng điểm & hồ sơ cá nhân của đúng sinh viên đang đăng nhập
--- Xác minh danh tính bằng ORIGINAL_LOGIN() và SESSION_CONTEXT(N'app_current_user')
+-- Chỉ nhận danh tính từ phiên còn hiệu lực.
 CREATE OR ALTER PROCEDURE dbo.sp_get_student_transcript
     @p_user_id INT
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_user_email   NVARCHAR(100) = NULL;
-    DECLARE @v_session_user NVARCHAR(100) = CAST(SESSION_CONTEXT(N'app_current_user') AS NVARCHAR(100));
-
-    SELECT TOP 1 @v_user_email = email
-    FROM dbo.users
-    WHERE id = @p_user_id;
-
-    IF ORIGINAL_LOGIN() = N'studyhub_student'
-    BEGIN
-        IF @v_session_user IS NULL OR @v_user_email IS NULL
-           OR LOWER(@v_session_user) <> LOWER(@v_user_email)
-        BEGIN
-            THROW 50015, N'Không được phép truy xuất bảng điểm của sinh viên khác!', 1;
-        END
-    END
+    IF USER_NAME() <> N'dbo' AND NOT EXISTS (SELECT 1 FROM dbo.fn_session_user() WHERE user_id=@p_user_id AND role='student')
+        THROW 50015, N'Không được phép truy xuất bảng điểm của sinh viên khác!', 1;
 
     -- Result Set 1: Bảng điểm cá nhân của đúng sinh viên
     SELECT *
@@ -1343,30 +1417,16 @@ CREATE OR ALTER PROCEDURE dbo.sp_change_user_password
     @p_user_id       INT,
     @p_new_pass_hash NVARCHAR(255),
     @p_changed_by    NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_target_email NVARCHAR(100) = NULL;
-    DECLARE @v_caller_email NVARCHAR(100) = COALESCE(
-        NULLIF(CAST(SESSION_CONTEXT(N'app_current_user') AS NVARCHAR(100)), N''),
-        NULLIF(@p_changed_by, N'')
-    );
-
-    SELECT TOP 1 @v_target_email = email
-    FROM dbo.users
-    WHERE id = @p_user_id;
-
-    IF @v_target_email IS NULL
+    DECLARE @v_caller_email NVARCHAR(100);
+    SELECT @v_caller_email=email FROM dbo.fn_session_user() WHERE user_id=@p_user_id;
+    IF USER_NAME() <> N'dbo' AND @v_caller_email IS NULL
+        THROW 50017, N'Bạn chỉ được phép đổi mật khẩu cho chính tài khoản của mình!', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.users WHERE id=@p_user_id)
         THROW 50016, N'Tài khoản cần đổi mật khẩu không tồn tại!', 1;
-
-    -- Khi kết nối bằng tài khoản sinh viên hoặc giảng viên, chỉ được đổi mật khẩu của chính mình
-    IF ORIGINAL_LOGIN() IN (N'studyhub_student', N'studyhub_teacher')
-    BEGIN
-        IF @v_caller_email IS NULL OR LOWER(@v_caller_email) <> LOWER(@v_target_email)
-            THROW 50017, N'Bạn chỉ được phép đổi mật khẩu cho chính tài khoản của mình!', 1;
-    END
 
     UPDATE dbo.users
     SET password = @p_new_pass_hash
@@ -1376,11 +1436,30 @@ BEGIN
     VALUES ('users', 'CHANGE_PASSWORD', @p_user_id, N'***', N'PASSWORD_UPDATED', COALESCE(@v_caller_email, ORIGINAL_LOGIN()));
 END;
 GO
+
+-- Chỉ user_auth có quyền cấp và thu hồi phiên sau khi PHP xác minh mật khẩu.
+CREATE OR ALTER PROCEDURE dbo.sp_open_session @user_id INT, @token VARCHAR(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @token IS NULL OR LEN(@token)<>64 THROW 50050, N'Mã phiên không hợp lệ.', 1;
+    DELETE FROM dbo.app_sessions WHERE expires_at <= SYSUTCDATETIME();
+    INSERT dbo.app_sessions(token_hash,user_id,expires_at)
+    VALUES(HASHBYTES('SHA2_256',@token),@user_id,DATEADD(HOUR,8,SYSUTCDATETIME()));
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_close_session @token VARCHAR(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE FROM dbo.app_sessions WHERE token_hash=HASHBYTES('SHA2_256',@token);
+END;
+GO
 GO
 
 -- ============================================================================
 -- 07_Triggers.sql
--- 7 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
+-- 8 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -1509,7 +1588,10 @@ BEGIN
         SELECT 1
         FROM deleted d
         INNER JOIN inserted i ON i.id = d.id
-        WHERE d.status = 'locked' AND i.status = 'locked'
+        WHERE d.status='locked' OR EXISTS (
+            SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
+            WHERE h.semester_code IN (d.semester,i.semester) AND h.status='locked'
+        )
     )
         THROW 50022, N'Bản ghi điểm đã bị khóa (locked), không thể chỉnh sửa!', 1;
 
@@ -1526,6 +1608,21 @@ BEGIN
 END;
 GO
 
+-- Bảo vệ cả dòng chưa tồn tại khi chốt và thao tác xóa dây chuyền từ bảng sinh viên.
+CREATE OR ALTER TRIGGER dbo.trg_grades_guard_semester
+ON dbo.grades AFTER INSERT, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM deleted WHERE status='locked') OR EXISTS (
+        SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
+        WHERE h.status='locked' AND (EXISTS (SELECT 1 FROM inserted i WHERE i.semester=h.semester_code)
+                                 OR EXISTS (SELECT 1 FROM deleted d WHERE d.semester=h.semester_code))
+    )
+        THROW 50053, N'Không thể thêm hoặc xóa điểm của học kỳ đã khóa!', 1;
+END;
+GO
+
 -- [TV4 - Trigger 6] Tự động ghi lịch sử thay đổi điểm vào audit_logs (hỗ trợ nhiều dòng)
 CREATE OR ALTER TRIGGER dbo.trg_grades_after_update_log
 ON dbo.grades
@@ -1535,7 +1632,7 @@ BEGIN
     SET NOCOUNT ON;
 
     DECLARE @v_actor NVARCHAR(100) = COALESCE(
-        NULLIF(CAST(SESSION_CONTEXT(N'app_current_user') AS NVARCHAR(100)), N''),
+        (SELECT email FROM dbo.fn_session_user()),
         ORIGINAL_LOGIN()
     );
 
@@ -1593,7 +1690,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_tx_transfer_student_class
     @p_student_id   INT,
     @p_new_class_id INT,
     @p_changed_by   NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1660,7 +1756,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_tx_delete_subject_safe
     @p_subject_id INT,
     @p_changed_by NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1704,7 +1799,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_tx_batch_import_grades
     @p_changed_by NVARCHAR(100) = NULL,
     @p_actor_role VARCHAR(20)   = 'admin',
     @p_teacher_id INT           = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1723,9 +1817,17 @@ BEGIN
     DECLARE @v_count      INT = 0;
     DECLARE @v_actor      NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
 
-    IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
-        SET @p_semester = '2025-1';
+    -- Không chấp nhận vai trò hoặc mã giảng viên tự khai qua tham số.
+    IF USER_NAME() <> N'dbo' AND NOT EXISTS (
+        SELECT 1 FROM dbo.fn_session_user()
+        WHERE role=@p_actor_role AND (role='admin' OR (role='teacher' AND teacher_id=@p_teacher_id))
+    )
+        THROW 50052, N'Phiên đăng nhập không hợp lệ hoặc không khớp người nhập điểm.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
+        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
+
+    SELECT @v_actor=email FROM dbo.fn_session_user();
     IF @p_actor_role NOT IN ('admin', 'teacher')
         THROW 50035, N'Tài khoản không có quyền nhập điểm hàng loạt!', 1;
 
@@ -1831,7 +1933,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_tx_lock_semester_grades
     @p_semester   VARCHAR(20),
     @p_changed_by NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1848,6 +1949,10 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        IF NOT EXISTS (SELECT 1 FROM dbo.semesters WITH (XLOCK,HOLDLOCK)
+                       WHERE semester_code=@p_semester AND status='open')
+            THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+
         SELECT @v_affected = COUNT(*)
         FROM dbo.grades WITH (UPDLOCK)
         WHERE semester = @p_semester AND status = 'open';
@@ -1858,6 +1963,9 @@ BEGIN
         UPDATE dbo.grades
         SET status = 'locked', updated_at = SYSDATETIME()
         WHERE semester = @p_semester AND status = 'open';
+
+        UPDATE dbo.semesters SET status='locked', locked_at=SYSDATETIME(), locked_by=@v_actor
+        WHERE semester_code=@p_semester;
 
         INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
         VALUES (
@@ -1890,7 +1998,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_tx_register_student_with_account
     @p_date_of_birth DATE          = NULL,
     @p_gender        NVARCHAR(10)  = N'Nam',
     @p_changed_by    NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1986,11 +2093,12 @@ DECLARE @p_teacher_pass NVARCHAR(128) = N'__STUDYHUB_TEACHER_PASS__';
 DECLARE @p_student_pass NVARCHAR(128) = N'__STUDYHUB_STUDENT_PASS__';
 DECLARE @p_auth_pass    NVARCHAR(128) = N'__STUDYHUB_AUTH_PASS__';
 
--- Giá trị mặc định chỉ dùng khi mở chạy thủ công trực tiếp trên SSMS (chưa qua setup.bat)
-IF LEFT(@p_admin_pass, 2)   = N'__' SET @p_admin_pass   = N'ChangeMe_Admin@2026!';
-IF LEFT(@p_teacher_pass, 2) = N'__' SET @p_teacher_pass = N'ChangeMe_Teacher@2026!';
-IF LEFT(@p_student_pass, 2) = N'__' SET @p_student_pass = N'ChangeMe_Student@2026!';
-IF LEFT(@p_auth_pass, 2)    = N'__' SET @p_auth_pass    = N'ChangeMe_Auth@2026!';
+-- Không khởi tạo tài khoản bằng mật khẩu công khai khi chạy trực tiếp từ SSMS.
+IF (SUSER_ID(N'studyhub_admin') IS NULL AND LEFT(@p_admin_pass, 2)=N'__')
+   OR (SUSER_ID(N'studyhub_teacher') IS NULL AND LEFT(@p_teacher_pass, 2)=N'__')
+   OR (SUSER_ID(N'studyhub_student') IS NULL AND LEFT(@p_student_pass, 2)=N'__')
+   OR (SUSER_ID(N'studyhub_auth') IS NULL AND LEFT(@p_auth_pass, 2)=N'__')
+    THROW 50054, N'Chạy setup.bat để tạo Login bằng mật khẩu riêng của máy.', 1;
 
 DECLARE @sql NVARCHAR(MAX);
 
@@ -2043,10 +2151,10 @@ IF DATABASE_PRINCIPAL_ID(N'user_teacher') IS NULL CREATE USER user_teacher FOR L
 IF DATABASE_PRINCIPAL_ID(N'user_student') IS NULL CREATE USER user_student FOR LOGIN [studyhub_student];
 IF DATABASE_PRINCIPAL_ID(N'user_auth')    IS NULL CREATE USER user_auth    FOR LOGIN [studyhub_auth];
 
-ALTER ROLE role_admin   ADD MEMBER user_admin;
-ALTER ROLE role_teacher ADD MEMBER user_teacher;
-ALTER ROLE role_student ADD MEMBER user_student;
-ALTER ROLE role_auth    ADD MEMBER user_auth;
+IF IS_ROLEMEMBER(N'role_admin', N'user_admin') <> 1 ALTER ROLE role_admin ADD MEMBER user_admin;
+IF IS_ROLEMEMBER(N'role_teacher', N'user_teacher') <> 1 ALTER ROLE role_teacher ADD MEMBER user_teacher;
+IF IS_ROLEMEMBER(N'role_student', N'user_student') <> 1 ALTER ROLE role_student ADD MEMBER user_student;
+IF IS_ROLEMEMBER(N'role_auth', N'user_auth') <> 1 ALTER ROLE role_auth ADD MEMBER user_auth;
 GO
 
 -- ============================================================================
@@ -2057,7 +2165,7 @@ GO
 GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON SCHEMA::dbo TO role_admin;
 GO
 
--- 4.2. role_auth: Chỉ phục vụ xác thực đăng nhập (tối thiểu, cấm mọi lệnh ghi)
+-- 4.2. role_auth: Xác thực và quản lý phiên qua thủ tục, cấm ghi trực tiếp
 GRANT SELECT ON dbo.users    TO role_auth;
 GRANT SELECT ON dbo.teachers TO role_auth;
 GRANT SELECT ON dbo.students TO role_auth;
@@ -2068,12 +2176,12 @@ DENY SELECT ON dbo.audit_logs TO role_auth;
 GO
 
 -- 4.3. role_teacher: Chỉ đọc bảng nghiệp vụ & View; ghi điểm BẮT BUỘC đi qua Stored Procedure
-GRANT SELECT ON dbo.students             TO role_teacher;
+DENY SELECT ON dbo.students TO role_teacher;
 GRANT SELECT ON dbo.classes              TO role_teacher;
 GRANT SELECT ON dbo.subjects             TO role_teacher;
 GRANT SELECT ON dbo.teachers             TO role_teacher;
 GRANT SELECT ON dbo.teaching_assignments TO role_teacher;
-GRANT SELECT ON dbo.grades               TO role_teacher;
+DENY SELECT ON dbo.grades TO role_teacher;
 
 GRANT SELECT ON dbo.v_student_overview    TO role_teacher;
 GRANT SELECT ON dbo.v_subject_statistics  TO role_teacher;
@@ -2100,7 +2208,7 @@ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.users      TO role_teacher;
 DENY SELECT, INSERT, UPDATE, DELETE ON dbo.audit_logs TO role_teacher;
 GO
 
--- 4.4. role_student: Nguyên tắc quyền tối thiểu (Row-Level Security qua SP)
+-- 4.4. role_student: Nguyên tắc quyền tối thiểu (lọc theo phiên tại View và SP)
 GRANT SELECT  ON dbo.v_subject_statistics      TO role_student;
 GRANT EXECUTE ON dbo.fn_score_to_letter        TO role_student;
 GRANT EXECUTE ON dbo.fn_calc_student_gpa       TO role_student;
@@ -2117,4 +2225,16 @@ DENY SELECT ON dbo.v_student_overview    TO role_student;
 DENY SELECT ON dbo.v_student_gpa_ranking TO role_student;
 DENY SELECT ON dbo.v_audit_log_report    TO role_student;
 GO
+
+-- Giữ chuỗi sở hữu dbo, chỉ cho phép cấp phiên qua tài khoản xác thực.
+DENY SELECT, INSERT, UPDATE, DELETE ON dbo.app_sessions TO role_admin,role_teacher,role_student,role_auth;
+DENY EXECUTE ON dbo.sp_open_session TO role_admin,role_teacher,role_student;
+DENY EXECUTE ON dbo.sp_close_session TO role_admin,role_teacher,role_student;
+GRANT EXECUTE ON dbo.sp_open_session TO role_auth;
+GRANT EXECUTE ON dbo.sp_close_session TO role_auth;
+GRANT SELECT ON dbo.fn_session_user TO role_teacher, role_student;
+GRANT SELECT ON dbo.v_visible_students TO role_teacher;
+GRANT SELECT ON dbo.v_visible_grades TO role_teacher;
+GRANT SELECT ON dbo.semesters TO role_teacher;
+DENY UPDATE, DELETE ON dbo.semesters TO role_admin;
 GO

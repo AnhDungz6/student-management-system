@@ -11,7 +11,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_tx_transfer_student_class
     @p_student_id   INT,
     @p_new_class_id INT,
     @p_changed_by   NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -78,7 +77,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_tx_delete_subject_safe
     @p_subject_id INT,
     @p_changed_by NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -122,7 +120,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_tx_batch_import_grades
     @p_changed_by NVARCHAR(100) = NULL,
     @p_actor_role VARCHAR(20)   = 'admin',
     @p_teacher_id INT           = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -141,9 +138,17 @@ BEGIN
     DECLARE @v_count      INT = 0;
     DECLARE @v_actor      NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
 
-    IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
-        SET @p_semester = '2025-1';
+    -- Không chấp nhận vai trò hoặc mã giảng viên tự khai qua tham số.
+    IF USER_NAME() <> N'dbo' AND NOT EXISTS (
+        SELECT 1 FROM dbo.fn_session_user()
+        WHERE role=@p_actor_role AND (role='admin' OR (role='teacher' AND teacher_id=@p_teacher_id))
+    )
+        THROW 50052, N'Phiên đăng nhập không hợp lệ hoặc không khớp người nhập điểm.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
+        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
+
+    SELECT @v_actor=email FROM dbo.fn_session_user();
     IF @p_actor_role NOT IN ('admin', 'teacher')
         THROW 50035, N'Tài khoản không có quyền nhập điểm hàng loạt!', 1;
 
@@ -249,7 +254,6 @@ GO
 CREATE OR ALTER PROCEDURE dbo.sp_tx_lock_semester_grades
     @p_semester   VARCHAR(20),
     @p_changed_by NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -266,6 +270,10 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        IF NOT EXISTS (SELECT 1 FROM dbo.semesters WITH (XLOCK,HOLDLOCK)
+                       WHERE semester_code=@p_semester AND status='open')
+            THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+
         SELECT @v_affected = COUNT(*)
         FROM dbo.grades WITH (UPDLOCK)
         WHERE semester = @p_semester AND status = 'open';
@@ -276,6 +284,9 @@ BEGIN
         UPDATE dbo.grades
         SET status = 'locked', updated_at = SYSDATETIME()
         WHERE semester = @p_semester AND status = 'open';
+
+        UPDATE dbo.semesters SET status='locked', locked_at=SYSDATETIME(), locked_by=@v_actor
+        WHERE semester_code=@p_semester;
 
         INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
         VALUES (
@@ -308,7 +319,6 @@ CREATE OR ALTER PROCEDURE dbo.sp_tx_register_student_with_account
     @p_date_of_birth DATE          = NULL,
     @p_gender        NVARCHAR(10)  = N'Nam',
     @p_changed_by    NVARCHAR(100) = NULL
-WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;

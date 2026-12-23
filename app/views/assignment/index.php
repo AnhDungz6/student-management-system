@@ -125,7 +125,9 @@
                         </div>
                         <div class="col-5">
                             <label class="form-label small fw-semibold">Học kỳ</label>
-                            <input type="text" name="semester" class="form-control" style="border-radius:10px;" value="2025-1" required>
+                            <select name="semester" class="form-select" required>
+                                <?php include APP_ROOT . '/app/views/grade/semester_options.php'; ?>
+                            </select>
                         </div>
                     </div>
                 </div>

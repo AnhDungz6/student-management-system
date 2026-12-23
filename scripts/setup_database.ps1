@@ -144,16 +144,20 @@ if ($dbExists -eq 1) {
 
 $orderedScripts = @(
     @{ file = '01_CreateDatabase.sql';   label = 'Khoi tao Database StudyHub_HQTCSDL' },
-    @{ file = '02_CreateTables.sql';     label = 'Tao 8 bang & rang buoc' },
+    @{ file = '02_CreateTables.sql';     label = 'Tao 10 bang & rang buoc' },
     @{ file = '03_InsertData.sql';       label = 'Nap du lieu mau (neu bang dang trong)' },
-    @{ file = '04_Functions.sql';        label = 'Tao 5 Functions' },
+    @{ file = '04_Functions.sql';        label = 'Tao 6 Functions va 2 Views phan quyen' },
     @{ file = '05_Views.sql';            label = 'Tao 5 Views' },
-    @{ file = '06_StoredProcedures.sql'; label = 'Tao 6 Stored Procedures' },
-    @{ file = '07_Triggers.sql';         label = 'Tao 7 Triggers da ban ghi' },
+    @{ file = '06_StoredProcedures.sql'; label = 'Tao 8 Stored Procedures' },
+    @{ file = '07_Triggers.sql';         label = 'Tao 8 Triggers da ban ghi' },
     @{ file = '08_Transactions.sql';     label = 'Tao 5 Transactions ACID' }
 )
 
 foreach ($step in $orderedScripts) {
+    if ($dbExists -eq 1 -and $step.file -eq '03_InsertData.sql') {
+        Write-Host "[INFO] Khong nap lai du lieu mau tren CSDL da co."
+        continue
+    }
     $path = Join-Path $sqlDir $step.file
     & sqlcmd -S $ServerName -E -C -I -b -f 65001 -i $path > $null
     if ($LASTEXITCODE -ne 0) {
@@ -165,10 +169,10 @@ foreach ($step in $orderedScripts) {
 
 # 6. Chạy 09_Security.sql với mật khẩu lấy từ .env (KHÔNG đổi mật khẩu Login nếu đã tồn tại)
 $secRaw = Get-Content -Path (Join-Path $sqlDir '09_Security.sql') -Raw -Encoding UTF8
-$secRaw = $secRaw.Replace('__STUDYHUB_ADMIN_PASS__',   $adminPass)
-$secRaw = $secRaw.Replace('__STUDYHUB_TEACHER_PASS__', $teacherPass)
-$secRaw = $secRaw.Replace('__STUDYHUB_STUDENT_PASS__', $studentPass)
-$secRaw = $secRaw.Replace('__STUDYHUB_AUTH_PASS__',    $authPass)
+$secRaw = $secRaw.Replace('__STUDYHUB_ADMIN_PASS__',   $adminPass.Replace("'", "''"))
+$secRaw = $secRaw.Replace('__STUDYHUB_TEACHER_PASS__', $teacherPass.Replace("'", "''"))
+$secRaw = $secRaw.Replace('__STUDYHUB_STUDENT_PASS__', $studentPass.Replace("'", "''"))
+$secRaw = $secRaw.Replace('__STUDYHUB_AUTH_PASS__',    $authPass.Replace("'", "''"))
 
 $tmpSec = Join-Path $projectRoot 'runtime\_tmp_security.sql'
 New-Item -ItemType Directory -Force -Path (Split-Path $tmpSec) | Out-Null
@@ -188,11 +192,16 @@ Write-Host "[OK]   Thiet lap phan quyen SQL Server (4 Login, 4 User, 4 Role)" -F
 if (Test-Path $phpExe) {
     $testPhp = @'
 require_once __DIR__ . '/app/config/config.php';
-require_once APP_ROOT . '/app/libs/DbConnection.php';
-foreach (['auth', 'admin', 'teacher', 'student'] as $r) {
-    $db = new DbConnection($r);
-    if ($db->getConnection() === null) {
-        fwrite(STDERR, "Ket noi that bai cho role [$r]: " . $db->getLastError() . PHP_EOL);
+// Test SQL credentials only. No user session is created during installation.
+foreach (DB_ROLE_ACCOUNTS as $role => $account) {
+    try {
+        $pdo = new PDO('sqlsrv:Server='.DB_HOST.';Database='.DB_NAME.';TrustServerCertificate=1',
+                       $account['user'], $account['pass'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+        if ($pdo->query('SELECT USER_NAME()')->fetchColumn() !== 'user_'.$role) {
+            throw new RuntimeException('Unexpected database principal');
+        }
+    } catch (Throwable $e) {
+        fwrite(STDERR, "Ket noi that bai cho role [$role]".PHP_EOL);
         exit(1);
     }
 }

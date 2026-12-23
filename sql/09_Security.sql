@@ -17,11 +17,12 @@ DECLARE @p_teacher_pass NVARCHAR(128) = N'__STUDYHUB_TEACHER_PASS__';
 DECLARE @p_student_pass NVARCHAR(128) = N'__STUDYHUB_STUDENT_PASS__';
 DECLARE @p_auth_pass    NVARCHAR(128) = N'__STUDYHUB_AUTH_PASS__';
 
--- Giá trị mặc định chỉ dùng khi mở chạy thủ công trực tiếp trên SSMS (chưa qua setup.bat)
-IF LEFT(@p_admin_pass, 2)   = N'__' SET @p_admin_pass   = N'ChangeMe_Admin@2026!';
-IF LEFT(@p_teacher_pass, 2) = N'__' SET @p_teacher_pass = N'ChangeMe_Teacher@2026!';
-IF LEFT(@p_student_pass, 2) = N'__' SET @p_student_pass = N'ChangeMe_Student@2026!';
-IF LEFT(@p_auth_pass, 2)    = N'__' SET @p_auth_pass    = N'ChangeMe_Auth@2026!';
+-- Không khởi tạo tài khoản bằng mật khẩu công khai khi chạy trực tiếp từ SSMS.
+IF (SUSER_ID(N'studyhub_admin') IS NULL AND LEFT(@p_admin_pass, 2)=N'__')
+   OR (SUSER_ID(N'studyhub_teacher') IS NULL AND LEFT(@p_teacher_pass, 2)=N'__')
+   OR (SUSER_ID(N'studyhub_student') IS NULL AND LEFT(@p_student_pass, 2)=N'__')
+   OR (SUSER_ID(N'studyhub_auth') IS NULL AND LEFT(@p_auth_pass, 2)=N'__')
+    THROW 50054, N'Chạy setup.bat để tạo Login bằng mật khẩu riêng của máy.', 1;
 
 DECLARE @sql NVARCHAR(MAX);
 
@@ -74,10 +75,10 @@ IF DATABASE_PRINCIPAL_ID(N'user_teacher') IS NULL CREATE USER user_teacher FOR L
 IF DATABASE_PRINCIPAL_ID(N'user_student') IS NULL CREATE USER user_student FOR LOGIN [studyhub_student];
 IF DATABASE_PRINCIPAL_ID(N'user_auth')    IS NULL CREATE USER user_auth    FOR LOGIN [studyhub_auth];
 
-ALTER ROLE role_admin   ADD MEMBER user_admin;
-ALTER ROLE role_teacher ADD MEMBER user_teacher;
-ALTER ROLE role_student ADD MEMBER user_student;
-ALTER ROLE role_auth    ADD MEMBER user_auth;
+IF IS_ROLEMEMBER(N'role_admin', N'user_admin') <> 1 ALTER ROLE role_admin ADD MEMBER user_admin;
+IF IS_ROLEMEMBER(N'role_teacher', N'user_teacher') <> 1 ALTER ROLE role_teacher ADD MEMBER user_teacher;
+IF IS_ROLEMEMBER(N'role_student', N'user_student') <> 1 ALTER ROLE role_student ADD MEMBER user_student;
+IF IS_ROLEMEMBER(N'role_auth', N'user_auth') <> 1 ALTER ROLE role_auth ADD MEMBER user_auth;
 GO
 
 -- ============================================================================
@@ -88,7 +89,7 @@ GO
 GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON SCHEMA::dbo TO role_admin;
 GO
 
--- 4.2. role_auth: Chỉ phục vụ xác thực đăng nhập (tối thiểu, cấm mọi lệnh ghi)
+-- 4.2. role_auth: Xác thực và quản lý phiên qua thủ tục, cấm ghi trực tiếp
 GRANT SELECT ON dbo.users    TO role_auth;
 GRANT SELECT ON dbo.teachers TO role_auth;
 GRANT SELECT ON dbo.students TO role_auth;
@@ -99,12 +100,12 @@ DENY SELECT ON dbo.audit_logs TO role_auth;
 GO
 
 -- 4.3. role_teacher: Chỉ đọc bảng nghiệp vụ & View; ghi điểm BẮT BUỘC đi qua Stored Procedure
-GRANT SELECT ON dbo.students             TO role_teacher;
+DENY SELECT ON dbo.students TO role_teacher;
 GRANT SELECT ON dbo.classes              TO role_teacher;
 GRANT SELECT ON dbo.subjects             TO role_teacher;
 GRANT SELECT ON dbo.teachers             TO role_teacher;
 GRANT SELECT ON dbo.teaching_assignments TO role_teacher;
-GRANT SELECT ON dbo.grades               TO role_teacher;
+DENY SELECT ON dbo.grades TO role_teacher;
 
 GRANT SELECT ON dbo.v_student_overview    TO role_teacher;
 GRANT SELECT ON dbo.v_subject_statistics  TO role_teacher;
@@ -131,7 +132,7 @@ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.users      TO role_teacher;
 DENY SELECT, INSERT, UPDATE, DELETE ON dbo.audit_logs TO role_teacher;
 GO
 
--- 4.4. role_student: Nguyên tắc quyền tối thiểu (Row-Level Security qua SP)
+-- 4.4. role_student: Nguyên tắc quyền tối thiểu (lọc theo phiên tại View và SP)
 GRANT SELECT  ON dbo.v_subject_statistics      TO role_student;
 GRANT EXECUTE ON dbo.fn_score_to_letter        TO role_student;
 GRANT EXECUTE ON dbo.fn_calc_student_gpa       TO role_student;
@@ -147,4 +148,17 @@ DENY SELECT ON dbo.v_grade_details       TO role_student;
 DENY SELECT ON dbo.v_student_overview    TO role_student;
 DENY SELECT ON dbo.v_student_gpa_ranking TO role_student;
 DENY SELECT ON dbo.v_audit_log_report    TO role_student;
+GO
+
+-- Giữ chuỗi sở hữu dbo, chỉ cho phép cấp phiên qua tài khoản xác thực.
+DENY SELECT, INSERT, UPDATE, DELETE ON dbo.app_sessions TO role_admin,role_teacher,role_student,role_auth;
+DENY EXECUTE ON dbo.sp_open_session TO role_admin,role_teacher,role_student;
+DENY EXECUTE ON dbo.sp_close_session TO role_admin,role_teacher,role_student;
+GRANT EXECUTE ON dbo.sp_open_session TO role_auth;
+GRANT EXECUTE ON dbo.sp_close_session TO role_auth;
+GRANT SELECT ON dbo.fn_session_user TO role_teacher, role_student;
+GRANT SELECT ON dbo.v_visible_students TO role_teacher;
+GRANT SELECT ON dbo.v_visible_grades TO role_teacher;
+GRANT SELECT ON dbo.semesters TO role_teacher;
+DENY UPDATE, DELETE ON dbo.semesters TO role_admin;
 GO

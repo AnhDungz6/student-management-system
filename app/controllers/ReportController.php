@@ -14,7 +14,8 @@ class ReportController
         $studentService = new StudentService();
 
         $selectedClassId  = (int)($_GET['class_id'] ?? 0);
-        $selectedSemester = trim($_GET['semester'] ?? '2025-1');
+        $semesters = (new GradeService())->getAvailableSemesters();
+        $selectedSemester = trim($_GET['semester'] ?? '');
 
         $classes      = $reportService->getAllClasses($role, $teacherId);
         $students     = ($role === 'teacher')
@@ -22,7 +23,7 @@ class ReportController
             : $studentService->getAllStudents();
         $gpaRanking   = $reportService->getGpaRanking($selectedClassId, $role, $teacherId);
         $classReports = $reportService->getClassReport($selectedClassId, $selectedSemester, $role, $teacherId);
-        $subjectStats = $reportService->getSubjectStatistics($role, $teacherId);
+        $subjectStats = $reportService->getSubjectStatistics($role, $teacherId, $selectedClassId, $selectedSemester);
 
         // Phan bo xep loai cho bieu do
         $rankCounts = [

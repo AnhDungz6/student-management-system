@@ -1,6 +1,6 @@
 -- ============================================================================
 -- 07_Triggers.sql
--- 7 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
+-- 8 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -129,7 +129,10 @@ BEGIN
         SELECT 1
         FROM deleted d
         INNER JOIN inserted i ON i.id = d.id
-        WHERE d.status = 'locked' AND i.status = 'locked'
+        WHERE d.status='locked' OR EXISTS (
+            SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
+            WHERE h.semester_code IN (d.semester,i.semester) AND h.status='locked'
+        )
     )
         THROW 50022, N'Bản ghi điểm đã bị khóa (locked), không thể chỉnh sửa!', 1;
 
@@ -146,6 +149,21 @@ BEGIN
 END;
 GO
 
+-- Bảo vệ cả dòng chưa tồn tại khi chốt và thao tác xóa dây chuyền từ bảng sinh viên.
+CREATE OR ALTER TRIGGER dbo.trg_grades_guard_semester
+ON dbo.grades AFTER INSERT, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM deleted WHERE status='locked') OR EXISTS (
+        SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
+        WHERE h.status='locked' AND (EXISTS (SELECT 1 FROM inserted i WHERE i.semester=h.semester_code)
+                                 OR EXISTS (SELECT 1 FROM deleted d WHERE d.semester=h.semester_code))
+    )
+        THROW 50053, N'Không thể thêm hoặc xóa điểm của học kỳ đã khóa!', 1;
+END;
+GO
+
 -- [TV4 - Trigger 6] Tự động ghi lịch sử thay đổi điểm vào audit_logs (hỗ trợ nhiều dòng)
 CREATE OR ALTER TRIGGER dbo.trg_grades_after_update_log
 ON dbo.grades
@@ -155,7 +173,7 @@ BEGIN
     SET NOCOUNT ON;
 
     DECLARE @v_actor NVARCHAR(100) = COALESCE(
-        NULLIF(CAST(SESSION_CONTEXT(N'app_current_user') AS NVARCHAR(100)), N''),
+        (SELECT email FROM dbo.fn_session_user()),
         ORIGINAL_LOGIN()
     );
 

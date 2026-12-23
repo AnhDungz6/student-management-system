@@ -1,6 +1,6 @@
 -- ============================================================================
 -- 02_CreateTables.sql
--- Thiết kế 8 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
+-- Thiết kế 10 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -162,4 +162,50 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_audit_logs_table_time' AND object_id = OBJECT_ID(N'dbo.audit_logs'))
     CREATE INDEX idx_audit_logs_table_time ON dbo.audit_logs(table_name, changed_at DESC);
+GO
+
+-- Danh mục học kỳ. Khi nâng cấp, suy ra trạng thái từ các điểm hiện có.
+IF OBJECT_ID(N'dbo.semesters', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.semesters (
+        id INT IDENTITY PRIMARY KEY,
+        semester_code VARCHAR(20) NOT NULL UNIQUE,
+        semester_name NVARCHAR(100) NOT NULL,
+        start_date DATE NULL,
+        end_date DATE NULL,
+        status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open','locked')),
+        locked_at DATETIME2 NULL,
+        locked_by NVARCHAR(100) NULL,
+        CHECK (end_date >= start_date),
+        CHECK (LEN(TRIM(semester_code)) > 0)
+    );
+END;
+GO
+;WITH codes AS (
+    SELECT semester FROM dbo.grades UNION SELECT semester FROM dbo.teaching_assignments
+    UNION SELECT '2024-1' UNION SELECT '2024-2' UNION SELECT '2025-1'
+)
+INSERT dbo.semesters(semester_code, semester_name, status)
+SELECT c.semester, CONCAT(N'Học kỳ ', c.semester),
+       CASE WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester AND status='open') THEN 'open'
+            WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester) OR c.semester IN ('2024-1','2024-2')
+            THEN 'locked' ELSE 'open' END
+FROM codes c WHERE NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=c.semester);
+GO
+IF OBJECT_ID(N'dbo.fk_grades_semester', N'F') IS NULL
+    ALTER TABLE dbo.grades ADD CONSTRAINT fk_grades_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
+IF OBJECT_ID(N'dbo.fk_ta_semester', N'F') IS NULL
+    ALTER TABLE dbo.teaching_assignments ADD CONSTRAINT fk_ta_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
+GO
+
+-- Chỉ lưu giá trị băm của mã phiên ngẫu nhiên do ứng dụng cấp sau đăng nhập.
+IF OBJECT_ID(N'dbo.app_sessions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.app_sessions (
+        token_hash BINARY(32) PRIMARY KEY,
+        user_id INT NOT NULL REFERENCES dbo.users(id) ON DELETE CASCADE,
+        expires_at DATETIME2 NOT NULL
+    );
+    CREATE INDEX ix_app_sessions_expiry ON dbo.app_sessions(expires_at);
+END;
 GO

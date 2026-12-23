@@ -80,8 +80,8 @@ class ReportService
                         WHERE teacher_id = :tid1
                           AND (:sem1 = '' OR semester = :sem2)
                     ) tc ON tc.class_id = c.id
-                    LEFT JOIN dbo.students s ON s.class_id = c.id
-                    LEFT JOIN dbo.grades g ON g.student_id = s.id
+                    LEFT JOIN dbo.v_visible_students s ON s.class_id = c.id
+                    LEFT JOIN dbo.v_visible_grades g ON g.student_id = s.id
                         AND (:sem3 = '' OR g.semester = :sem4)
                         AND EXISTS (
                             SELECT 1 FROM dbo.teaching_assignments ta2
@@ -117,31 +117,40 @@ class ReportService
         return $rows;
     }
 
-    // [TV2 - View] Thống kê môn học (teacher chỉ thấy các môn được phân công)
-    public function getSubjectStatistics($role = 'admin', $teacherId = null)
+    // Lọc trước khi tổng hợp. Tỷ lệ đạt tính theo lượt điểm, số SV tính phân biệt.
+    public function getSubjectStatistics($role = 'admin', $teacherId = null, $classId = 0, $semester = '')
     {
-        if ($this->conn === null) {
-            return [];
+        if (!$this->conn || ($role === 'teacher' && !$teacherId)) return [];
+        if ($role === 'admin' && !$classId && $semester === '') {
+            return $this->conn->query("SELECT * FROM dbo.v_subject_statistics ORDER BY id")->fetchAll();
         }
+
+        $where = ['1=1'];
+        $params = [];
         if ($role === 'teacher') {
-            if (empty($teacherId)) {
-                return [];
-            }
-            $stmt = $this->conn->prepare(
-                "SELECT v.*
-                 FROM dbo.v_subject_statistics v
-                 WHERE v.id IN (
-                     SELECT DISTINCT ta.subject_id
-                     FROM dbo.teaching_assignments ta
-                     WHERE ta.teacher_id = :tid
-                 )
-                 ORDER BY v.id ASC"
-            );
-            $stmt->execute([':tid' => (int)$teacherId]);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $where[] = "EXISTS (SELECT 1 FROM dbo.teaching_assignments a
+                        WHERE a.teacher_id=:tid AND a.class_id=g.class_id
+                          AND a.semester=g.semester AND a.subject_id=g.subject_id)";
+            $params[':tid'] = (int)$teacherId;
         }
-        $stmt = $this->conn->query("SELECT * FROM dbo.v_subject_statistics ORDER BY id ASC");
-        return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        if ($classId > 0) {
+            $where[] = 'g.class_id=:cid';
+            $params[':cid'] = (int)$classId;
+        }
+        if ($semester !== '') {
+            $where[] = 'g.semester=:sem';
+            $params[':sem'] = $semester;
+        }
+        $sql = "SELECT g.subject_id AS id, g.subject_code AS code, g.subject_name AS name, g.credits,
+                       COUNT(DISTINCT g.student_id) AS student_count, COUNT(*) AS grade_count,
+                       CAST(AVG(g.score) AS DECIMAL(4,2)) AS avg_score,
+                       MAX(g.score) AS max_score, MIN(g.score) AS min_score,
+                       CAST(100.0*SUM(CASE WHEN g.score>=4 THEN 1 ELSE 0 END)/COUNT(*) AS DECIMAL(5,2)) AS pass_rate
+                FROM dbo.v_grade_details g WHERE " . implode(' AND ', $where) . "
+                GROUP BY g.subject_id, g.subject_code, g.subject_name, g.credits ORDER BY g.subject_id";
+        $stmt = $this->conn->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
     }
 
     // [TV5 - View] Nhật ký hệ thống (dùng TOP trong T-SQL)

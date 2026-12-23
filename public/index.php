@@ -11,6 +11,10 @@ $controller = $_GET['controller'] ?? '';
 $action     = $_GET['action'] ?? '';
 $id         = $_GET['id'] ?? null;
 
+if (empty($_SESSION['db_token']) || ($_SESSION['db_expires'] ?? 0) <= time()) {
+    unset($_SESSION['user_id'], $_SESSION['user_role'], $_SESSION['user_email'], $_SESSION['user_name'],
+          $_SESSION['teacher_id'], $_SESSION['student_id'], $_SESSION['db_token'], $_SESSION['db_expires']);
+}
 $isLoggedIn = isset($_SESSION['user_id']);
 $role       = $_SESSION['user_role'] ?? '';
 
@@ -197,6 +201,10 @@ elseif ($controller === 'grade' && ($action === 'index' || empty($action))) {
 } elseif ($controller === 'grade' && $action === 'batchImport') {
     require_once APP_ROOT . '/app/controllers/GradeController.php';
     (new GradeController())->batchImport();
+} elseif ($controller === 'grade' && $action === 'createSemester') {
+    if ($role !== 'admin' || $_SERVER['REQUEST_METHOD'] !== 'POST') denyAccess();
+    require_once APP_ROOT . '/app/controllers/GradeController.php';
+    (new GradeController())->createSemester();
 } elseif ($controller === 'grade' && $action === 'lockSemester') {
     if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chốt & khóa điểm học kỳ!');
     require_once APP_ROOT . '/app/controllers/GradeController.php';

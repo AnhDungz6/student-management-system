@@ -64,14 +64,14 @@
                 </div>
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label">GPA trung bình</div>
+                        <div class="kpi-label">GPA trung bình mọi kỳ</div>
                         <div class="kpi-value"><?= number_format($avgAllGpa, 2) ?></div>
                     </div>
                     <div class="kpi-icon green"><i class="bi bi-award-fill"></i></div>
                 </div>
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label"><?= $isAdmin ? 'Môn học thống kê' : 'Môn giảng dạy' ?></div>
+                        <div class="kpi-label"><?= $isAdmin ? 'Môn học thống kê' : 'Môn có điểm' ?></div>
                         <div class="kpi-value"><?= $totalSubjectsCount ?></div>
                     </div>
                     <div class="kpi-icon amber"><i class="bi bi-journal-bookmark-fill"></i></div>
@@ -127,11 +127,16 @@
                         </div>
                         <div class="col-md-3 col-sm-6">
                             <label class="form-label small fw-semibold mb-1 text-secondary">Học kỳ</label>
-                            <input type="text" name="semester" class="form-control form-control-sm" style="border-radius: 10px; height: 38px;" value="<?= htmlspecialchars($selectedSemester) ?>" placeholder="2025-1">
+                            <select name="semester" class="form-select form-select-sm rounded-3" style="height:38px">
+                                <option value="">Tất cả học kỳ</option>
+                                <?php foreach ($semesters as $code): ?>
+                                    <option value="<?= htmlspecialchars($code) ?>" <?= $selectedSemester === $code ? 'selected' : '' ?>><?= htmlspecialchars($code) ?></option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
                         <div class="col-md-5 d-flex gap-2">
                             <button type="submit" class="btn-purple-solid" style="height:38px;"><i class="bi bi-funnel-fill me-1"></i>Lọc báo cáo</button>
-                            <?php if ($selectedClassId > 0 || $selectedSemester !== '2025-1'): ?>
+                            <?php if ($selectedClassId > 0 || $selectedSemester !== ''): ?>
                                 <a href="?controller=report&action=index" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center" style="border-radius: 10px; height:38px;">Đặt lại</a>
                             <?php endif; ?>
                         </div>
@@ -187,7 +192,7 @@
                         <div class="table-card-header">
                             <h4 class="table-card-title">
                                 <i class="bi bi-trophy-fill text-warning"></i>
-                                <span>Bảng xếp hạng GPA sinh viên</span>
+                                <span>GPA theo lớp · tất cả học kỳ</span>
                             </h4>
                         </div>
                         <div class="table-responsive">
@@ -242,19 +247,22 @@
                                 <thead>
                                     <tr>
                                         <th>Môn học</th>
-                                        <th class="text-center">SL</th>
+                                        <th class="text-center">Số SV</th>
                                         <th class="text-center">TB</th>
-                                        <th>Qua môn</th>
+                                        <th>Đạt theo lượt</th>
                                     </tr>
                                 </thead>
                                 <tbody>
+                                    <?php if (!$subjectStats): ?>
+                                        <tr><td colspan="4" class="text-muted text-center">Chưa có điểm phù hợp với bộ lọc.</td></tr>
+                                    <?php endif; ?>
                                     <?php foreach ($subjectStats as $st): ?>
                                         <tr>
                                             <td>
                                                 <div class="fw-semibold"><?= htmlspecialchars($st['name']) ?></div>
                                                 <small class="text-muted"><?= htmlspecialchars($st['code']) ?> • <?= (int)$st['credits'] ?> tín chỉ</small>
                                             </td>
-                                            <td class="text-center"><?= (int)$st['student_count'] ?></td>
+                                            <td class="text-center"><?= (int)$st['student_count'] ?><small class="text-muted d-block"><?= (int)$st['grade_count'] ?> lượt</small></td>
                                             <td class="text-center fw-bold"><?= htmlspecialchars((string)$st['avg_score']) ?></td>
                                             <td>
                                                 <div class="d-flex align-items-center gap-2">

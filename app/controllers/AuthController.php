@@ -46,6 +46,8 @@ class AuthController
                 session_start();
             }
             session_regenerate_id(true);
+            $_SESSION['db_token'] = $result['db_token'];
+            $_SESSION['db_expires'] = time() + 8 * 3600;
             $_SESSION['user_id']    = $result['user']->getId();
             $_SESSION['user_name']  = $result['user']->getFullname();
             $_SESSION['user_email'] = $result['user']->getEmail();
@@ -65,6 +67,11 @@ class AuthController
     {
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
+        }
+        try {
+            $this->userService->closeSession($_SESSION['db_token'] ?? null);
+        } catch (PDOException $e) {
+            error_log('Không thu hồi được phiên SQL khi đăng xuất.');
         }
         $_SESSION = [];
         session_destroy();

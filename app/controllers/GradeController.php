@@ -3,6 +3,8 @@ require_once APP_ROOT . '/app/services/GradeService.php';
 require_once APP_ROOT . '/app/services/SubjectService.php';
 require_once APP_ROOT . '/app/services/StudentService.php';
 
+require_once APP_ROOT . '/app/services/ReportService.php';
+
 class GradeController
 {
     public function index()
@@ -22,6 +24,14 @@ class GradeController
         $classes      = $gradeService->getAllClasses($role, $teacherId);
         $subjects     = $subjectService->getAllSubjects($role, $teacherId);
         $semesters    = $gradeService->getAvailableSemesters();
+        $openSemesters = $gradeService->getAvailableSemesters(true);
+        $batchAssignments = null;
+        if ($role === 'teacher') {
+            $batchAssignments = [];
+            foreach ((new ReportService())->getTeachingAssignments($role, $teacherId) as $row) {
+                $batchAssignments[$row['semester']][$row['class_code']][] = (int)$row['subject_id'];
+            }
+        }
         $gradeDetails = $gradeService->getGradeDetails($selectedClass, $selectedSubject, $role, $teacherId, $selectedSemester, $selectedStatus, $keyword);
 
         // Danh sach sinh vien theo lop de phuc vu bang nhap diem hang loat
@@ -49,7 +59,7 @@ class GradeController
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $subjectId = (int)($_POST['subject_id'] ?? 0);
-            $semester  = trim($_POST['semester'] ?? '2025-1') ?: '2025-1';
+            $semester  = trim($_POST['semester'] ?? '');
             $scores    = $_POST['scores'] ?? [];
 
             $pairs = [];
@@ -85,10 +95,25 @@ class GradeController
         exit;
     }
 
+    public function createSemester()
+    {
+        $code = trim($_POST['semester_code'] ?? '');
+        try {
+            (new GradeService())->createSemester($code, $_POST['start_date'] ?? '', $_POST['end_date'] ?? '');
+            $_SESSION['flash_success'] = "Đã mở học kỳ {$code}.";
+        } catch (InvalidArgumentException $e) {
+            $_SESSION['flash_error'] = $e->getMessage();
+        } catch (PDOException $e) {
+            $_SESSION['flash_error'] = 'Không tạo được học kỳ. Kiểm tra mã trùng và ngày bắt đầu, kết thúc.';
+        }
+        header('Location: ?controller=grade&action=index');
+        exit;
+    }
+
     public function lockSemester()
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $semester = trim($_POST['semester'] ?? '2025-1');
+            $semester = trim($_POST['semester'] ?? '');
             try {
                 (new GradeService())->lockSemesterGrades($semester, $_SESSION['user_email'] ?? 'admin');
                 $_SESSION['flash_success'] = "Đã chốt và khóa toàn bộ sổ điểm học kỳ {$semester}!";
@@ -104,7 +129,8 @@ class GradeController
     {
         $studentCode  = '';
         $subjectCode  = '';
-        $semester     = '2025-1';
+        $openSemesters = (new GradeService())->getAvailableSemesters(true);
+        $semester = $openSemesters[0] ?? '';
         $scoreInput   = '';
         $errorMessage = null;
         include_once APP_ROOT . '/app/views/grade/add.php';
@@ -112,9 +138,10 @@ class GradeController
 
     public function store()
     {
+        $openSemesters = (new GradeService())->getAvailableSemesters(true);
         $studentCode  = strtoupper(trim($_POST['student_code'] ?? ''));
         $subjectCode  = strtoupper(trim($_POST['subject_code'] ?? ''));
-        $semester     = trim($_POST['semester'] ?? '2025-1') ?: '2025-1';
+        $semester     = trim($_POST['semester'] ?? '');
         $scoreInput   = $_POST['score'] ?? null;
         $score        = is_numeric($scoreInput) ? (float)$scoreInput : -1;
         $gradeService = new GradeService();
@@ -161,6 +188,12 @@ class GradeController
             return;
         }
 
+        if ($grade->getStatus() === 'locked') {
+            $_SESSION['flash_error'] = 'Điểm đã khóa, không thể sửa hoặc xóa.';
+            header('Location: ?controller=grade&action=index');
+            exit;
+        }
+
         if (($_SESSION['user_role'] ?? '') === 'teacher' && !$gradeService->canTeacherAccessGrade($id, $_SESSION['teacher_id'] ?? null)) {
             $_SESSION['flash_error'] = 'Bạn không được phân công giảng dạy môn học cho lớp của sinh viên này!';
             header('Location: ?controller=grade&action=index');
@@ -179,7 +212,7 @@ class GradeController
     {
         $studentCode  = strtoupper(trim($_POST['student_code'] ?? ''));
         $subjectCode  = strtoupper(trim($_POST['subject_code'] ?? ''));
-        $semester     = trim($_POST['semester'] ?? '2025-1') ?: '2025-1';
+        $semester     = trim($_POST['semester'] ?? '');
         $scoreInput   = $_POST['score'] ?? null;
         $score        = is_numeric($scoreInput) ? (float)$scoreInput : -1;
         $gradeService = new GradeService();
@@ -192,8 +225,21 @@ class GradeController
             return;
         }
 
+        if ($grade->getStatus() === 'locked') {
+            $_SESSION['flash_error'] = 'Điểm đã khóa, không thể sửa hoặc xóa.';
+            header('Location: ?controller=grade&action=index');
+            exit;
+        }
+
         if (($_SESSION['user_role'] ?? '') === 'teacher' && !$gradeService->canTeacherAccessGrade($id, $_SESSION['teacher_id'] ?? null)) {
             $_SESSION['flash_error'] = 'Bạn không được phân công giảng dạy môn học cho lớp của sinh viên này!';
+            header('Location: ?controller=grade&action=index');
+            exit;
+        }
+
+        if ($semester !== $grade->getSemester() || $studentCode !== $grade->getStudentCode()
+            || $subjectCode !== $grade->getSubjectCode()) {
+            $_SESSION['flash_error'] = 'Chỉ được sửa điểm số của bản ghi đã chọn.';
             header('Location: ?controller=grade&action=index');
             exit;
         }
@@ -233,14 +279,24 @@ class GradeController
         $gradeService = new GradeService();
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_confirm_delete'])) {
-            $gradeService->deleteGrade($id);
-            $_SESSION['flash_success'] = 'Đã xóa bản ghi điểm thành công!';
+            try {
+                $gradeService->deleteGrade($id);
+                $_SESSION['flash_success'] = 'Đã xóa bản ghi điểm thành công!';
+            } catch (PDOException $e) {
+                $_SESSION['flash_error'] = DbConnection::cleanSqlMessage($e);
+            }
             header('Location: ?controller=grade&action=index');
             exit;
         }
 
         $grade = $gradeService->getGradeById($id);
         if ($grade == null) {
+            header('Location: ?controller=grade&action=index');
+            exit;
+        }
+
+        if ($grade->getStatus() === 'locked') {
+            $_SESSION['flash_error'] = 'Điểm đã khóa, không thể sửa hoặc xóa.';
             header('Location: ?controller=grade&action=index');
             exit;
         }
