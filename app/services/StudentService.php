@@ -10,7 +10,7 @@ class StudentService
 
     public function __construct()
     {
-        $this->db = new DbConnection();
+        $this->db   = new DbConnection();
         $this->conn = $this->db->getConnection();
     }
 
@@ -34,12 +34,11 @@ class StudentService
         );
     }
 
-    // Lay danh sach sinh vien (su dung View v_student_overview)
     public function getAllStudents()
     {
         $students = [];
         if ($this->conn != null) {
-            $stmt = $this->conn->query("SELECT * FROM v_student_overview ORDER BY id ASC");
+            $stmt = $this->conn->query("SELECT * FROM dbo.v_student_overview ORDER BY id ASC");
             if ($stmt) {
                 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                     $students[] = $this->rowToStudent($row);
@@ -49,7 +48,7 @@ class StudentService
         return $students;
     }
 
-    // [TV1 - SP] Tim kiem & loc sinh vien (phan quyen du lieu: teacher chi thay lop phu trach)
+    // [TV1 - SP] Tìm kiếm & lọc sinh viên (fail-closed cho giảng viên)
     public function searchStudents($keyword = '', $classId = 0, $role = 'admin', $teacherId = null)
     {
         $rows = [];
@@ -58,12 +57,12 @@ class StudentService
                 if (empty($teacherId)) {
                     return [];
                 }
-                $kw = trim((string)$keyword);
+                $kw  = trim((string)$keyword);
                 $sql = "SELECT v.*
-                        FROM v_student_overview v
+                        FROM dbo.v_student_overview v
                         WHERE v.class_id IN (
                             SELECT DISTINCT ta.class_id
-                            FROM teaching_assignments ta
+                            FROM dbo.teaching_assignments ta
                             WHERE ta.teacher_id = :tid
                         )";
                 $params = [':tid' => (int)$teacherId];
@@ -84,7 +83,7 @@ class StudentService
                 return $stmt->fetchAll(PDO::FETCH_ASSOC);
             }
 
-            $stmt = $this->conn->prepare("CALL sp_search_students(:kw, :cid)");
+            $stmt = $this->conn->prepare("EXEC dbo.sp_search_students :kw, :cid");
             $stmt->execute([
                 ':kw'  => trim((string)$keyword),
                 ':cid' => (int)$classId,
@@ -106,15 +105,15 @@ class StudentService
             }
             $stmt = $this->conn->prepare(
                 "SELECT DISTINCT c.*
-                 FROM classes c
-                 INNER JOIN teaching_assignments ta ON ta.class_id = c.id
+                 FROM dbo.classes c
+                 INNER JOIN dbo.teaching_assignments ta ON ta.class_id = c.id
                  WHERE ta.teacher_id = :tid
                  ORDER BY c.class_code ASC"
             );
             $stmt->execute([':tid' => (int)$teacherId]);
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
-        $stmt = $this->conn->query("SELECT * FROM classes ORDER BY class_code ASC");
+        $stmt = $this->conn->query("SELECT * FROM dbo.classes ORDER BY class_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
@@ -123,7 +122,7 @@ class StudentService
         if ($this->conn == null || empty($className)) {
             return null;
         }
-        $stmt = $this->conn->prepare("SELECT id FROM classes WHERE class_code = :code OR class_name = :name LIMIT 1");
+        $stmt = $this->conn->prepare("SELECT TOP 1 id FROM dbo.classes WHERE class_code = :code OR class_name = :name");
         $stmt->execute([':code' => trim($className), ':name' => trim($className)]);
         $id = $stmt->fetchColumn();
         return $id ? (int)$id : null;
@@ -135,11 +134,11 @@ class StudentService
             return false;
         }
 
-        $sql = "SELECT COUNT(*) FROM students WHERE student_code = :code";
+        $sql    = "SELECT COUNT(*) FROM dbo.students WHERE student_code = :code";
         $params = [':code' => $studentCode];
         if ($excludeId !== null) {
             $sql .= " AND id <> :id";
-            $params[':id'] = $excludeId;
+            $params[':id'] = (int)$excludeId;
         }
 
         $stmt = $this->conn->prepare($sql);
@@ -154,9 +153,9 @@ class StudentService
         }
 
         $classId = $this->resolveClassId($student->getClassName());
-        $sql = "INSERT INTO students (student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
-                VALUES (:student_code, :full_name, :email, :phone, :class_id, :class_name, :date_of_birth, :gender)";
-        $stmt = $this->conn->prepare($sql);
+        $sql     = "INSERT INTO dbo.students (student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
+                    VALUES (:student_code, :full_name, :email, :phone, :class_id, :class_name, :date_of_birth, :gender)";
+        $stmt    = $this->conn->prepare($sql);
 
         return $stmt->execute([
             ':student_code'  => strtoupper(trim($student->getStudentCode())),
@@ -170,14 +169,14 @@ class StudentService
         ]);
     }
 
-    // [TV5 - Transaction] Dang ky sinh vien kem tao tai khoan dang nhap
+    // [TV5 - Transaction] Đăng ký sinh viên kèm tạo tài khoản đăng nhập
     public function registerStudentWithAccount($studentCode, $fullName, $email, $plainPassword, $phone, $classId, $dob, $gender, $changedBy)
     {
         if ($this->conn == null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
         $hash = password_hash($plainPassword ?: 'student123', PASSWORD_BCRYPT);
-        $stmt = $this->conn->prepare("CALL sp_tx_register_student_with_account(:code, :name, :email, :pass, :phone, :cid, :dob, :gender, :by)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_tx_register_student_with_account :code, :name, :email, :pass, :phone, :cid, :dob, :gender, :by");
         $stmt->execute([
             ':code'   => strtoupper(trim($studentCode)),
             ':name'   => trim($fullName),
@@ -192,13 +191,13 @@ class StudentService
         $stmt->closeCursor();
     }
 
-    // [TV1 - Transaction] Chuyen lop sinh vien an toan
+    // [TV1 - Transaction] Chuyển lớp sinh viên an toàn
     public function transferStudentClass($studentId, $newClassId, $changedBy)
     {
         if ($this->conn == null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("CALL sp_tx_transfer_student_class(:sid, :cid, :by)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_tx_transfer_student_class :sid, :cid, :by");
         $stmt->execute([
             ':sid' => (int)$studentId,
             ':cid' => (int)$newClassId,
@@ -213,8 +212,8 @@ class StudentService
             return null;
         }
 
-        $stmt = $this->conn->prepare("SELECT * FROM students WHERE id = :id");
-        $stmt->execute([':id' => $id]);
+        $stmt = $this->conn->prepare("SELECT * FROM dbo.students WHERE id = :id");
+        $stmt->execute([':id' => (int)$id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $row ? $this->rowToStudent($row) : null;
@@ -227,14 +226,14 @@ class StudentService
         }
 
         $classId = $this->resolveClassId($student->getClassName());
-        $sql = "UPDATE students
-                SET student_code = :student_code, full_name = :full_name, email = :email, phone = :phone,
-                    class_id = :class_id, class_name = :class_name, date_of_birth = :date_of_birth, gender = :gender
-                WHERE id = :id";
-        $stmt = $this->conn->prepare($sql);
+        $sql     = "UPDATE dbo.students
+                    SET student_code = :student_code, full_name = :full_name, email = :email, phone = :phone,
+                        class_id = :class_id, class_name = :class_name, date_of_birth = :date_of_birth, gender = :gender
+                    WHERE id = :id";
+        $stmt    = $this->conn->prepare($sql);
 
         return $stmt->execute([
-            ':id'            => $student->getId(),
+            ':id'            => (int)$student->getId(),
             ':student_code'  => strtoupper(trim($student->getStudentCode())),
             ':full_name'     => trim($student->getFullName()),
             ':email'         => $this->nullIfEmpty($student->getEmail()),
@@ -252,7 +251,7 @@ class StudentService
             return false;
         }
 
-        $stmt = $this->conn->prepare("DELETE FROM students WHERE id = :id");
-        return $stmt->execute([':id' => $id]);
+        $stmt = $this->conn->prepare("DELETE FROM dbo.students WHERE id = :id");
+        return $stmt->execute([':id' => (int)$id]);
     }
 }

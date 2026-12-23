@@ -77,7 +77,7 @@ class GradeController
                     );
                     $_SESSION['flash_success'] = 'Đã lưu bảng điểm hàng loạt (' . count($pairs) . ' sinh viên) thành công!';
                 } catch (PDOException $e) {
-                    $_SESSION['flash_error'] = 'Không thể lưu bảng điểm: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                    $_SESSION['flash_error'] = 'Không thể lưu bảng điểm: ' . DbConnection::cleanSqlMessage($e);
                 }
             }
         }
@@ -93,7 +93,7 @@ class GradeController
                 (new GradeService())->lockSemesterGrades($semester, $_SESSION['user_email'] ?? 'admin');
                 $_SESSION['flash_success'] = "Đã chốt và khóa toàn bộ sổ điểm học kỳ {$semester}!";
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể khóa sổ điểm: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể khóa sổ điểm: ' . DbConnection::cleanSqlMessage($e);
             }
         }
         header('Location: ?controller=grade&action=index');
@@ -139,7 +139,7 @@ class GradeController
                 header('Location: ?controller=grade&action=index');
                 exit;
             } catch (PDOException $e) {
-                $errorMessage = $e->errorInfo[2] ?? 'Không thể lưu điểm. Vui lòng kiểm tra lại quyền và dữ liệu nhập!';
+                $errorMessage = DbConnection::cleanSqlMessage($e);
             }
         }
 
@@ -216,7 +216,7 @@ class GradeController
                 header('Location: ?controller=grade&action=index');
                 exit;
             } catch (PDOException $e) {
-                $errorMessage = $e->errorInfo[2] ?? 'Không thể cập nhật điểm. Vui lòng kiểm tra lại!';
+                $errorMessage = DbConnection::cleanSqlMessage($e);
             }
         }
 

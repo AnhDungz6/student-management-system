@@ -49,7 +49,7 @@ class AccountController
                     );
                     $_SESSION['flash_success'] = "Đã tạo tài khoản {$email} cùng hồ sơ tương ứng thành công!";
                 } catch (PDOException $e) {
-                    $_SESSION['flash_error'] = 'Không thể tạo tài khoản: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                    $_SESSION['flash_error'] = 'Không thể tạo tài khoản: ' . DbConnection::cleanSqlMessage($e);
                 }
             }
         }
@@ -64,7 +64,7 @@ class AccountController
                 (new AccountService())->deleteUser($id);
                 $_SESSION['flash_success'] = 'Đã xóa tài khoản thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể xóa tài khoản: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể xóa tài khoản: ' . DbConnection::cleanSqlMessage($e);
             }
         }
         header('Location: ?controller=account&action=index');

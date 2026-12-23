@@ -44,7 +44,7 @@ class SubjectController
                 header('Location: ?controller=subject&action=index');
                 exit;
             } catch (PDOException $e) {
-                $errorMessage = 'Lỗi lưu dữ liệu: ' . $e->getMessage();
+                $errorMessage = 'Lỗi lưu dữ liệu: ' . DbConnection::cleanSqlMessage($e);
             }
         }
 
@@ -97,7 +97,7 @@ class SubjectController
                 header('Location: ?controller=subject&action=index');
                 exit;
             } catch (PDOException $e) {
-                $errorMessage = 'Lỗi cập nhật: ' . $e->getMessage();
+                $errorMessage = 'Lỗi cập nhật: ' . DbConnection::cleanSqlMessage($e);
             }
         }
 
@@ -117,7 +117,7 @@ class SubjectController
             try {
                 $subjectService->deleteSubject($id, $_SESSION['user_email'] ?? 'admin');
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể xóa môn học: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể xóa môn học: ' . DbConnection::cleanSqlMessage($e);
             }
             header('Location: ?controller=subject&action=index');
             exit;

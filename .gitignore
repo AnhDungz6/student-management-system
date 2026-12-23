@@ -1,0 +1,11 @@
+.env
+runtime/
+*.log
+*.tmp
+*.bak
+*.mdf
+*.ldf
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

@@ -10,10 +10,10 @@ class DbConnection
     private $lastError;
 
     /**
-     * Ket noi CSDL nghiem ngat theo dung tai khoan MySQL cua tung vai tro (RBAC)
-     * Khong tu dong quay ve root de dam bao tinh bao mat cua HQTCSDL.
+     * Kết nối Microsoft SQL Server 2022 qua PDO_SQLSRV theo đúng Login của từng vai trò.
+     * Tuyệt đối KHÔNG dùng sa và KHÔNG tự động chuyển về tài khoản quản trị khi lỗi.
      *
-     * @param string|null $role 'admin' | 'teacher' | 'student' | 'auth' | null (auto from session)
+     * @param string|null $role 'admin' | 'teacher' | 'student' | 'auth' | null (tự động lấy từ session)
      */
     public function __construct($role = null)
     {
@@ -24,30 +24,27 @@ class DbConnection
             $role = $_SESSION['user_role'] ?? '';
         }
 
-        // Khi xac thuc dang nhap ('auth'), chi dung tai khoan db_admin de doc bang users
-        $lookupRole   = ($role === 'auth') ? 'admin' : $role;
         $roleAccounts = defined('DB_ROLE_ACCOUNTS') ? DB_ROLE_ACCOUNTS : [];
 
-        if (!isset($roleAccounts[$lookupRole])) {
+        if (!isset($roleAccounts[$role])) {
             $this->conn         = null;
             $this->activeDbUser = null;
-            $this->lastError    = 'Vai trò không hợp lệ hoặc chưa được cấu hình tài khoản CSDL.';
+            $this->lastError    = 'Vai trò không hợp lệ hoặc chưa được cấu hình tài khoản SQL Server.';
             return;
         }
 
-        $this->user = $roleAccounts[$lookupRole]['user'];
-        $this->pass = $roleAccounts[$lookupRole]['pass'];
+        $this->user = $roleAccounts[$role]['user'];
+        $this->pass = $roleAccounts[$role]['pass'];
 
         $this->connect();
     }
 
     private function connect()
     {
-        $dsn = "mysql:host={$this->host};dbname={$this->dbname};charset=utf8mb4";
+        $dsn = "sqlsrv:Server={$this->host};Database={$this->dbname};TrustServerCertificate=1";
         $options = [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES   => false,
         ];
 
         try {
@@ -55,20 +52,20 @@ class DbConnection
             $this->activeDbUser = $this->user;
             $this->lastError    = null;
         } catch (PDOException $e) {
-            // Khong fallback ve root! Tu choi ket noi de giu vung phan quyen RBAC.
             $this->conn         = null;
             $this->activeDbUser = null;
             $this->lastError    = $e->getMessage();
             return;
         }
 
-        // Gan bien phien @app_current_user de Trigger audit_logs ghi nhan dung email nguoi dung
+        // Gắn SESSION_CONTEXT(N'app_current_user') để SP và Trigger nhận diện đúng email người thao tác
         if ($this->conn !== null && !empty($_SESSION['user_email'])) {
             try {
-                $stmt = $this->conn->prepare("SET @app_current_user = :email");
+                $stmt = $this->conn->prepare("EXEC sys.sp_set_session_context @key = N'app_current_user', @value = :email");
                 $stmt->execute([':email' => $_SESSION['user_email']]);
+                $stmt->closeCursor();
             } catch (PDOException $e) {
-                // Bo qua neu phien khong can bien nay
+                // Bỏ qua nếu phiên không cần ngữ cảnh
             }
         }
     }
@@ -86,5 +83,14 @@ class DbConnection
     public function getLastError()
     {
         return $this->lastError;
+    }
+
+    /**
+     * Làm sạch thông báo lỗi từ ODBC Driver / SQL Server THROW để hiển thị đẹp cho người dùng
+     */
+    public static function cleanSqlMessage(PDOException $e)
+    {
+        $raw = $e->errorInfo[2] ?? $e->getMessage();
+        return trim(preg_replace('/^(\[[^\]]+\])+/', '', (string)$raw));
     }
 }

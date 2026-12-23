@@ -13,7 +13,7 @@ class GradeService
         $this->conn = $this->db->getConnection();
     }
 
-    // [TV3 - View] Lay danh sach diem chi tiet tu v_grade_details (ho tro loc hoc ky, trang thai, tu khoa)
+    // [TV3 - View] Lấy danh sách điểm chi tiết từ dbo.v_grade_details (fail-closed cho teacher)
     public function getAllGrades($className = null, $subjectId = null, $role = 'admin', $teacherId = null, $semester = null, $status = null, $keyword = null)
     {
         $grades = [];
@@ -45,15 +45,15 @@ class GradeService
             return [];
         }
 
-        $sql    = "SELECT DISTINCT v.* FROM v_grade_details v";
+        $sql    = "SELECT DISTINCT v.* FROM dbo.v_grade_details v";
         $where  = [];
         $params = [];
 
         if ($role === 'teacher') {
-            $sql            .= " INNER JOIN teaching_assignments ta
-                                 ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
-            $where[]         = "ta.teacher_id = :tid";
-            $params[':tid']  = (int)$teacherId;
+            $sql           .= " INNER JOIN dbo.teaching_assignments ta
+                                ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
+            $where[]        = "ta.teacher_id = :tid";
+            $params[':tid'] = (int)$teacherId;
         }
         if (!empty($className)) {
             $where[]               = "v.student_class = :class_name";
@@ -93,7 +93,7 @@ class GradeService
         if ($this->conn === null) {
             return ['2025-1'];
         }
-        $stmt = $this->conn->query("SELECT DISTINCT semester FROM grades ORDER BY semester DESC");
+        $stmt = $this->conn->query("SELECT DISTINCT semester FROM dbo.grades ORDER BY semester DESC");
         $sems = $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
         if (!in_array('2025-1', $sems, true)) {
             array_unshift($sems, '2025-1');
@@ -112,23 +112,23 @@ class GradeService
             }
             $stmt = $this->conn->prepare(
                 "SELECT DISTINCT c.class_code
-                 FROM classes c
-                 INNER JOIN teaching_assignments ta ON ta.class_id = c.id
+                 FROM dbo.classes c
+                 INNER JOIN dbo.teaching_assignments ta ON ta.class_id = c.id
                  WHERE ta.teacher_id = :tid
                  ORDER BY c.class_code ASC"
             );
             $stmt->execute([':tid' => (int)$teacherId]);
             return $stmt->fetchAll(PDO::FETCH_COLUMN);
         }
-        $stmt = $this->conn->query("SELECT class_code FROM classes ORDER BY class_code ASC");
+        $stmt = $this->conn->query("SELECT class_code FROM dbo.classes ORDER BY class_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
     }
 
     public function getGradeById($id)
     {
         if ($this->conn != null) {
-            $stmt = $this->conn->prepare("SELECT * FROM v_grade_details WHERE id = :id");
-            $stmt->execute([':id' => $id]);
+            $stmt = $this->conn->prepare("SELECT * FROM dbo.v_grade_details WHERE id = :id");
+            $stmt->execute([':id' => (int)$id]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if ($row) {
@@ -156,8 +156,8 @@ class GradeService
             return false;
         }
         $sql = "SELECT COUNT(*)
-                FROM v_grade_details v
-                INNER JOIN teaching_assignments ta
+                FROM dbo.v_grade_details v
+                INNER JOIN dbo.teaching_assignments ta
                     ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester
                 WHERE v.id = :gid AND ta.teacher_id = :tid";
         $stmt = $this->conn->prepare($sql);
@@ -171,7 +171,7 @@ class GradeService
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu để kiểm tra mã sinh viên.');
         }
 
-        $stmt = $this->conn->prepare("SELECT id, student_code, full_name AS student_name, COALESCE(class_name, '') AS student_class, class_id FROM students WHERE student_code = :student_code");
+        $stmt = $this->conn->prepare("SELECT id, student_code, full_name AS student_name, COALESCE(class_name, N'') AS student_class, class_id FROM dbo.students WHERE student_code = :student_code");
         $stmt->execute([':student_code' => strtoupper(trim($studentCode))]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
@@ -182,7 +182,7 @@ class GradeService
             return null;
         }
 
-        $stmt = $this->conn->prepare("SELECT * FROM subjects WHERE UPPER(code) = :code");
+        $stmt = $this->conn->prepare("SELECT * FROM dbo.subjects WHERE UPPER(code) = :code");
         $stmt->execute([':code' => strtoupper(trim($subjectCode))]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
@@ -193,14 +193,14 @@ class GradeService
             return false;
         }
 
-        $sql    = "SELECT COUNT(*) FROM grades WHERE student_id = :student_id AND subject_id = :subject_id AND semester = :semester";
+        $sql    = "SELECT COUNT(*) FROM dbo.grades WHERE student_id = :student_id AND subject_id = :subject_id AND semester = :semester";
         $params = [
             ':student_id' => (int)$studentId,
             ':subject_id' => (int)$subjectId,
             ':semester'   => trim($semester) ?: '2025-1',
         ];
         if (!empty($excludeId)) {
-            $sql .= " AND id != :exclude_id";
+            $sql .= " AND id <> :exclude_id";
             $params[':exclude_id'] = (int)$excludeId;
         }
 
@@ -209,13 +209,13 @@ class GradeService
         return ((int)$stmt->fetchColumn()) > 0;
     }
 
-    // [TV3 - SP] Them / Cap nhat diem qua sp_upsert_grade (bat buoc cho teacher, kiem tra phan cong theo hoc ky)
+    // [TV3 - SP] Thêm / Cập nhật điểm qua sp_upsert_grade (bắt buộc cho teacher)
     public function upsertGrade($studentId, $subjectId, $semester, $score, $actorRole, $teacherId = null)
     {
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("CALL sp_upsert_grade(:sid, :subid, :sem, :score, :role, :tid)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_upsert_grade :sid, :subid, :sem, :score, :role, :tid");
         $stmt->execute([
             ':sid'   => (int)$studentId,
             ':subid' => (int)$subjectId,
@@ -256,32 +256,32 @@ class GradeService
             );
             return;
         }
-        $sql  = "UPDATE grades SET student_id = :student_id, subject_id = :subject_id, semester = :semester, score = :score WHERE id = :id";
+        $sql  = "UPDATE dbo.grades SET student_id = :student_id, subject_id = :subject_id, semester = :semester, score = :score WHERE id = :id";
         $stmt = $this->conn->prepare($sql);
         $stmt->execute([
-            ':student_id' => $grade->getStudentId(),
-            ':subject_id' => $grade->getSubjectId(),
+            ':student_id' => (int)$grade->getStudentId(),
+            ':subject_id' => (int)$grade->getSubjectId(),
             ':semester'   => $grade->getSemester(),
-            ':score'      => $grade->getScore(),
-            ':id'         => $grade->getId(),
+            ':score'      => (float)$grade->getScore(),
+            ':id'         => (int)$grade->getId(),
         ]);
     }
 
     public function deleteGrade($id)
     {
         if ($this->conn != null) {
-            $stmt = $this->conn->prepare("DELETE FROM grades WHERE id = :id");
-            $stmt->execute([':id' => $id]);
+            $stmt = $this->conn->prepare("DELETE FROM dbo.grades WHERE id = :id");
+            $stmt->execute([':id' => (int)$id]);
         }
     }
 
-    // [TV3 - Transaction] Nhap diem hang loat qua sp_tx_batch_import_grades
+    // [TV3 - Transaction] Nhập điểm hàng loạt qua sp_tx_batch_import_grades
     public function batchImportGrades($subjectId, $semester, $payload, $changedBy, $actorRole = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("CALL sp_tx_batch_import_grades(:subid, :sem, :payload, :by, :role, :tid)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_tx_batch_import_grades :subid, :sem, :payload, :by, :role, :tid");
         $stmt->execute([
             ':subid'   => (int)$subjectId,
             ':sem'     => trim((string)$semester) ?: '2025-1',
@@ -293,13 +293,13 @@ class GradeService
         $stmt->closeCursor();
     }
 
-    // [TV4 - Transaction] Chot & khoa diem hoc ky qua sp_tx_lock_semester_grades
+    // [TV4 - Transaction] Chốt & khóa điểm học kỳ qua sp_tx_lock_semester_grades
     public function lockSemesterGrades($semester, $changedBy)
     {
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("CALL sp_tx_lock_semester_grades(:sem, :by)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_tx_lock_semester_grades :sem, :by");
         $stmt->execute([
             ':sem' => trim($semester),
             ':by'  => $changedBy,
@@ -307,14 +307,14 @@ class GradeService
         $stmt->closeCursor();
     }
 
-    // [TV5 - SP] Bang diem & ho so ca nhan cua dung sinh vien dang dang nhap
+    // [TV5 - SP] Bảng điểm & hồ sơ cá nhân của đúng sinh viên đang đăng nhập
     public function getStudentPortalData($userId)
     {
         $result = ['transcript' => [], 'profile' => null];
         if ($this->conn === null) {
             return $result;
         }
-        $stmt = $this->conn->prepare("CALL sp_get_student_transcript(:uid)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_get_student_transcript :uid");
         $stmt->execute([':uid' => (int)$userId]);
         $result['transcript'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if ($stmt->nextRowset()) {

@@ -32,7 +32,7 @@ class AssignmentController
                 );
                 $_SESSION['flash_success'] = 'Phân công giảng dạy thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể phân công: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể phân công: ' . DbConnection::cleanSqlMessage($e);
             }
         }
         header('Location: ?controller=assignment&action=index');
@@ -46,7 +46,7 @@ class AssignmentController
                 (new ReportService())->deleteAssignment($id);
                 $_SESSION['flash_success'] = 'Đã hủy phân công giảng dạy thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể hủy phân công: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể hủy phân công: ' . DbConnection::cleanSqlMessage($e);
             }
         }
         header('Location: ?controller=assignment&action=index');

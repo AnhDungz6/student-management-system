@@ -9,7 +9,7 @@ class SubjectService
 
     public function __construct()
     {
-        $this->db = new DbConnection();
+        $this->db   = new DbConnection();
         $this->conn = $this->db->getConnection();
     }
 
@@ -24,8 +24,8 @@ class SubjectService
                     return [];
                 }
                 $sql = "SELECT DISTINCT s.*
-                        FROM subjects s
-                        INNER JOIN teaching_assignments ta ON ta.subject_id = s.id
+                        FROM dbo.subjects s
+                        INNER JOIN dbo.teaching_assignments ta ON ta.subject_id = s.id
                         WHERE ta.teacher_id = :tid";
                 $params = [':tid' => (int)$teacherId];
                 if ($kw !== '') {
@@ -38,10 +38,10 @@ class SubjectService
                 $stmt->execute($params);
             } else {
                 if ($kw !== '') {
-                    $stmt = $this->conn->prepare("SELECT * FROM subjects WHERE code LIKE :kw1 OR name LIKE :kw2 ORDER BY id ASC");
+                    $stmt = $this->conn->prepare("SELECT * FROM dbo.subjects WHERE code LIKE :kw1 OR name LIKE :kw2 ORDER BY id ASC");
                     $stmt->execute([':kw1' => '%' . $kw . '%', ':kw2' => '%' . $kw . '%']);
                 } else {
-                    $stmt = $this->conn->query("SELECT * FROM subjects ORDER BY id ASC");
+                    $stmt = $this->conn->query("SELECT * FROM dbo.subjects ORDER BY id ASC");
                 }
             }
             if ($stmt) {
@@ -53,21 +53,20 @@ class SubjectService
         return $subjects;
     }
 
-    // [TV2 - View] Thong ke mon hoc tu v_subject_statistics
     public function getSubjectStatistics()
     {
         if ($this->conn == null) {
             return [];
         }
-        $stmt = $this->conn->query("SELECT * FROM v_subject_statistics ORDER BY id ASC");
+        $stmt = $this->conn->query("SELECT * FROM dbo.v_subject_statistics ORDER BY id ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
     public function getSubjectById($id)
     {
         if ($this->conn != null) {
-            $stmt = $this->conn->prepare("SELECT * FROM subjects WHERE id = :id");
-            $stmt->execute([':id' => $id]);
+            $stmt = $this->conn->prepare("SELECT * FROM dbo.subjects WHERE id = :id");
+            $stmt->execute([':id' => (int)$id]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($row) {
                 return new Subject($row['id'], $row['code'], $row['name'], $row['credits']);
@@ -83,7 +82,7 @@ class SubjectService
             return null;
         }
 
-        $stmt = $this->conn->prepare("SELECT * FROM subjects WHERE UPPER(code) = :code");
+        $stmt = $this->conn->prepare("SELECT * FROM dbo.subjects WHERE UPPER(code) = :code");
         $stmt->execute([':code' => $code]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -97,11 +96,11 @@ class SubjectService
             return false;
         }
 
-        $sql = "SELECT COUNT(*) FROM subjects WHERE UPPER(code) = :code";
+        $sql    = "SELECT COUNT(*) FROM dbo.subjects WHERE UPPER(code) = :code";
         $params = [':code' => $code];
         if (!empty($excludeId)) {
-            $sql .= " AND id != :exclude_id";
-            $params[':exclude_id'] = $excludeId;
+            $sql .= " AND id <> :exclude_id";
+            $params[':exclude_id'] = (int)$excludeId;
         }
 
         $stmt = $this->conn->prepare($sql);
@@ -112,7 +111,7 @@ class SubjectService
     public function addSubject(Subject $subject)
     {
         if ($this->conn != null) {
-            $stmt = $this->conn->prepare("INSERT INTO subjects (code, name, credits) VALUES (:code, :name, :credits)");
+            $stmt = $this->conn->prepare("INSERT INTO dbo.subjects (code, name, credits) VALUES (:code, :name, :credits)");
             $stmt->execute([
                 ':code'    => strtoupper(trim($subject->getCode())),
                 ':name'    => trim($subject->getName()),
@@ -124,7 +123,7 @@ class SubjectService
     public function updateSubject(Subject $subject)
     {
         if ($this->conn != null) {
-            $stmt = $this->conn->prepare("UPDATE subjects SET code = :code, name = :name, credits = :credits WHERE id = :id");
+            $stmt = $this->conn->prepare("UPDATE dbo.subjects SET code = :code, name = :name, credits = :credits WHERE id = :id");
             $stmt->execute([
                 ':code'    => strtoupper(trim($subject->getCode())),
                 ':name'    => trim($subject->getName()),
@@ -134,13 +133,13 @@ class SubjectService
         }
     }
 
-    // [TV2 - Transaction + Trigger] Xoa mon hoc an toan qua sp_tx_delete_subject_safe
+    // [TV2 - Transaction + Trigger] Xóa môn học an toàn qua sp_tx_delete_subject_safe
     public function deleteSubject($id, $changedBy = 'admin')
     {
         if ($this->conn == null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("CALL sp_tx_delete_subject_safe(:id, :by)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_tx_delete_subject_safe :id, :by");
         $stmt->execute([
             ':id' => (int)$id,
             ':by' => $changedBy,
@@ -148,13 +147,13 @@ class SubjectService
         $stmt->closeCursor();
     }
 
-    // [TV2 - SP] Phan cong giang vien day mon hoc & lop
+    // [TV2 - SP] Phân công giảng viên dạy môn học & lớp
     public function assignTeacherSubject($teacherId, $subjectId, $classId, $semester = '2025-1')
     {
         if ($this->conn == null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("CALL sp_assign_teacher_subject(:tid, :sid, :cid, :sem)");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_assign_teacher_subject :tid, :sid, :cid, :sem");
         $stmt->execute([
             ':tid' => (int)$teacherId,
             ':sid' => (int)$subjectId,

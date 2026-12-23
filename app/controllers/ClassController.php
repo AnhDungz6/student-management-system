@@ -33,7 +33,7 @@ class ClassController
                     (new ClassService())->addClass($code, $name, $max, $adv ?: null);
                     $_SESSION['flash_success'] = "Đã thêm lớp {$code} thành công!";
                 } catch (PDOException $e) {
-                    $_SESSION['flash_error'] = 'Lỗi thêm lớp (mã lớp có thể đã tồn tại): ' . ($e->errorInfo[2] ?? $e->getMessage());
+                    $_SESSION['flash_error'] = 'Lỗi thêm lớp: ' . DbConnection::cleanSqlMessage($e);
                 }
             }
         }
@@ -48,7 +48,7 @@ class ClassController
                 (new ClassService())->deleteClass($id);
                 $_SESSION['flash_success'] = 'Đã xóa lớp học thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể xóa lớp học: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể xóa lớp học: ' . DbConnection::cleanSqlMessage($e);
             }
         }
         header('Location: ?controller=class&action=index');

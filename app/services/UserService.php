@@ -8,7 +8,8 @@ class UserService
 
     public function __construct()
     {
-        $db = new DbConnection('auth');
+        // Sử dụng tài khoản login_auth tối thiểu chỉ phục vụ xác thực đăng nhập
+        $db         = new DbConnection('auth');
         $this->conn = $db->getConnection();
     }
 
@@ -18,9 +19,9 @@ class UserService
             return null;
         }
 
-        $email = trim($email);
-        $stmt = $this->conn->prepare("SELECT * FROM users WHERE email = :email LIMIT 1");
-        $stmt->execute([':email' => strtolower($email)]);
+        $email = strtolower(trim($email));
+        $stmt  = $this->conn->prepare("SELECT TOP 1 * FROM dbo.users WHERE LOWER(email) = :email");
+        $stmt->execute([':email' => $email]);
 
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row) {
@@ -41,8 +42,8 @@ class UserService
         if ($this->conn == null) {
             return null;
         }
-        $stmt = $this->conn->prepare("SELECT id FROM teachers WHERE user_id = :uid LIMIT 1");
-        $stmt->execute([':uid' => $userId]);
+        $stmt = $this->conn->prepare("SELECT TOP 1 id FROM dbo.teachers WHERE user_id = :uid");
+        $stmt->execute([':uid' => (int)$userId]);
         $val = $stmt->fetchColumn();
         return $val ? (int)$val : null;
     }
@@ -52,8 +53,8 @@ class UserService
         if ($this->conn == null) {
             return null;
         }
-        $stmt = $this->conn->prepare("SELECT id FROM students WHERE user_id = :uid LIMIT 1");
-        $stmt->execute([':uid' => $userId]);
+        $stmt = $this->conn->prepare("SELECT TOP 1 id FROM dbo.students WHERE user_id = :uid");
+        $stmt->execute([':uid' => (int)$userId]);
         $val = $stmt->fetchColumn();
         return $val ? (int)$val : null;
     }
@@ -61,7 +62,7 @@ class UserService
     public function login($identifier, $password)
     {
         if ($this->conn == null) {
-            return ['success' => false, 'message' => 'Không thể kết nối cơ sở dữ liệu! Vui lòng kiểm tra lại MySQL trong XAMPP.'];
+            return ['success' => false, 'message' => 'Không thể kết nối cơ sở dữ liệu SQL Server! Vui lòng kiểm tra dịch vụ SQL Server.'];
         }
 
         $identifier = trim($identifier);
@@ -91,7 +92,7 @@ class UserService
         ];
     }
 
-    // Doi mat khau ca nhan (xac minh mat khau cu, sau do goi SP sp_change_user_password qua dung DB user cua role)
+    // Đổi mật khẩu cá nhân thông qua Stored Procedure sp_change_user_password theo đúng login vai trò
     public function changePassword($userId, $email, $currentPassword, $newPassword)
     {
         if (strlen($newPassword) < 6) {
@@ -106,12 +107,12 @@ class UserService
         $roleDb   = new DbConnection();
         $roleConn = $roleDb->getConnection();
         if ($roleConn === null) {
-            return ['success' => false, 'message' => 'Không thể kết nối cơ sở dữ liệu theo vai trò hiện tại!'];
+            return ['success' => false, 'message' => 'Không thể kết nối SQL Server theo vai trò hiện tại!'];
         }
 
         try {
             $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
-            $stmt    = $roleConn->prepare("CALL sp_change_user_password(:uid, :hash, :by)");
+            $stmt    = $roleConn->prepare("EXEC dbo.sp_change_user_password :uid, :hash, :by");
             $stmt->execute([
                 ':uid'  => (int)$userId,
                 ':hash' => $newHash,
@@ -120,7 +121,7 @@ class UserService
             $stmt->closeCursor();
             return ['success' => true, 'message' => 'Đổi mật khẩu thành công!'];
         } catch (PDOException $e) {
-            return ['success' => false, 'message' => 'Lỗi đổi mật khẩu: ' . ($e->errorInfo[2] ?? $e->getMessage())];
+            return ['success' => false, 'message' => 'Lỗi đổi mật khẩu: ' . DbConnection::cleanSqlMessage($e)];
         }
     }
 }

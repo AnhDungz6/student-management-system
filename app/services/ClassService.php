@@ -23,9 +23,9 @@ class ClassService
                 return [];
             }
             $sql = "SELECT DISTINCT c.*, t.full_name AS advisor_name
-                    FROM classes c
-                    INNER JOIN teaching_assignments ta ON ta.class_id = c.id
-                    LEFT JOIN teachers t ON t.id = c.advisor_id
+                    FROM dbo.classes c
+                    INNER JOIN dbo.teaching_assignments ta ON ta.class_id = c.id
+                    LEFT JOIN dbo.teachers t ON t.id = c.advisor_id
                     WHERE ta.teacher_id = :tid
                     ORDER BY c.class_code ASC";
             $stmt = $this->conn->prepare($sql);
@@ -34,8 +34,8 @@ class ClassService
         }
 
         $sql = "SELECT c.*, t.full_name AS advisor_name
-                FROM classes c
-                LEFT JOIN teachers t ON t.id = c.advisor_id
+                FROM dbo.classes c
+                LEFT JOIN dbo.teachers t ON t.id = c.advisor_id
                 ORDER BY c.class_code ASC";
         $stmt = $this->conn->query($sql);
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
@@ -46,17 +46,17 @@ class ClassService
         if ($this->conn === null) {
             return [];
         }
-        $stmt = $this->conn->query("SELECT id, teacher_code, full_name FROM teachers ORDER BY teacher_code ASC");
+        $stmt = $this->conn->query("SELECT id, teacher_code, full_name FROM dbo.teachers ORDER BY teacher_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
     public function addClass($code, $name, $maxStudents, $advisorId = null)
     {
         if ($this->conn === null) {
-            throw new RuntimeException('Không thể kết nối CSDL.');
+            throw new RuntimeException('Không thể kết nối CSDL SQL Server.');
         }
         $stmt = $this->conn->prepare(
-            "INSERT INTO classes (class_code, class_name, max_students, current_students, advisor_id)
+            "INSERT INTO dbo.classes (class_code, class_name, max_students, current_students, advisor_id)
              VALUES (:code, :name, :max, 0, :adv)"
         );
         $stmt->execute([
@@ -70,9 +70,9 @@ class ClassService
     public function deleteClass($id)
     {
         if ($this->conn === null) {
-            throw new RuntimeException('Không thể kết nối CSDL.');
+            throw new RuntimeException('Không thể kết nối CSDL SQL Server.');
         }
-        $stmt = $this->conn->prepare("DELETE FROM classes WHERE id = :id");
+        $stmt = $this->conn->prepare("DELETE FROM dbo.classes WHERE id = :id");
         $stmt->execute([':id' => (int)$id]);
     }
 }

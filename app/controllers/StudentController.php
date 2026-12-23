@@ -45,7 +45,7 @@ class StudentController
                 (new StudentService())->transferStudentClass($studentId, $newClassId, $_SESSION['user_email'] ?? 'admin');
                 $_SESSION['flash_success'] = 'Chuyển lớp sinh viên thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể chuyển lớp: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể chuyển lớp: ' . DbConnection::cleanSqlMessage($e);
             }
         }
         header('Location: ?controller=student&action=index');
@@ -69,7 +69,7 @@ class StudentController
                 );
                 $_SESSION['flash_success'] = 'Tiếp nhận sinh viên mới và cấp tài khoản thành công!';
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể tiếp nhận sinh viên: ' . ($e->errorInfo[2] ?? $e->getMessage());
+                $_SESSION['flash_error'] = 'Không thể tiếp nhận sinh viên: ' . DbConnection::cleanSqlMessage($e);
             }
         }
         header('Location: ?controller=student&action=index');
@@ -170,7 +170,7 @@ class StudentController
             try {
                 $studentService->deleteStudent($id);
             } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể xóa sinh viên: ' . $e->getMessage();
+                $_SESSION['flash_error'] = 'Không thể xóa sinh viên: ' . DbConnection::cleanSqlMessage($e);
             }
             header('Location: ?controller=student&action=index');
             exit;

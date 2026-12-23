@@ -19,9 +19,9 @@ class AccountService
         }
         $sql = "SELECT u.id, u.fullname, u.email, u.role, u.created_at,
                        t.teacher_code, s.student_code
-                FROM users u
-                LEFT JOIN teachers t ON t.user_id = u.id
-                LEFT JOIN students s ON s.user_id = u.id";
+                FROM dbo.users u
+                LEFT JOIN dbo.teachers t ON t.user_id = u.id
+                LEFT JOIN dbo.students s ON s.user_id = u.id";
         $where  = [];
         $params = [];
 
@@ -40,7 +40,7 @@ class AccountService
         if (!empty($where)) {
             $sql .= " WHERE " . implode(" AND ", $where);
         }
-        $sql .= " ORDER BY FIELD(u.role, 'admin', 'teacher', 'student'), u.id ASC";
+        $sql .= " ORDER BY CASE u.role WHEN 'admin' THEN 1 WHEN 'teacher' THEN 2 ELSE 3 END, u.id ASC";
 
         $stmt = $this->conn->prepare($sql);
         $stmt->execute($params);
@@ -52,20 +52,14 @@ class AccountService
         if ($this->conn === null) {
             return [];
         }
-        $stmt = $this->conn->query("SELECT id, class_code, class_name, current_students, max_students FROM classes ORDER BY class_code ASC");
+        $stmt = $this->conn->query("SELECT id, class_code, class_name, current_students, max_students FROM dbo.classes ORDER BY class_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    /**
-     * Tao tai khoan dong bo ho so nghiep vu:
-     * - student: goi sp_tx_register_student_with_account (tao users + students + cap nhat si so + audit_logs)
-     * - teacher: tao dong bo users + teachers trong cung 1 transaction
-     * - admin  : tao tai khoan users
-     */
     public function createUser($fullname, $email, $plainPassword, $role, $extra = [], $changedBy = 'admin')
     {
         if ($this->conn === null) {
-            throw new RuntimeException('Không thể kết nối CSDL.');
+            throw new RuntimeException('Không thể kết nối CSDL SQL Server.');
         }
 
         $allowedRoles = ['admin', 'teacher', 'student'];
@@ -83,7 +77,7 @@ class AccountService
             if ($studentCode === '') {
                 $studentCode = 'SV' . str_pad((string)random_int(100, 9999), 4, '0', STR_PAD_LEFT);
             }
-            $stmt = $this->conn->prepare("CALL sp_tx_register_student_with_account(:code, :name, :email, :pass, :phone, :cid, :dob, :gender, :by)");
+            $stmt = $this->conn->prepare("EXEC dbo.sp_tx_register_student_with_account :code, :name, :email, :pass, :phone, :cid, :dob, :gender, :by");
             $stmt->execute([
                 ':code'   => $studentCode,
                 ':name'   => $fullname,
@@ -106,16 +100,17 @@ class AccountService
             try {
                 $this->conn->beginTransaction();
 
-                $stmt = $this->conn->prepare("INSERT INTO users (fullname, email, password, role) VALUES (:name, :email, :pass, 'teacher')");
+                $stmt = $this->conn->prepare("INSERT INTO dbo.users (fullname, email, password, role) OUTPUT INSERTED.id VALUES (:name, :email, :pass, 'teacher')");
                 $stmt->execute([':name' => $fullname, ':email' => $email, ':pass' => $hash]);
-                $userId = (int)$this->conn->lastInsertId();
+                $userId = (int)$stmt->fetchColumn();
+                $stmt->closeCursor();
 
                 if ($teacherCode === '') {
                     $teacherCode = 'GV' . str_pad((string)$userId, 3, '0', STR_PAD_LEFT);
                 }
 
                 $stmtT = $this->conn->prepare(
-                    "INSERT INTO teachers (user_id, teacher_code, full_name, email, department)
+                    "INSERT INTO dbo.teachers (user_id, teacher_code, full_name, email, department)
                      VALUES (:uid, :code, :name, :email, :dept)"
                 );
                 $stmtT->execute([
@@ -127,7 +122,7 @@ class AccountService
                 ]);
 
                 $stmtLog = $this->conn->prepare(
-                    "INSERT INTO audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+                    "INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
                      VALUES ('teachers', 'CREATE_TEACHER_ACCOUNT', :rid, NULL, :val, :by)"
                 );
                 $stmtLog->execute([
@@ -146,7 +141,7 @@ class AccountService
             return;
         }
 
-        $stmt = $this->conn->prepare("INSERT INTO users (fullname, email, password, role) VALUES (:name, :email, :pass, 'admin')");
+        $stmt = $this->conn->prepare("INSERT INTO dbo.users (fullname, email, password, role) VALUES (:name, :email, :pass, 'admin')");
         $stmt->execute([
             ':name'  => $fullname,
             ':email' => $email,
@@ -157,9 +152,9 @@ class AccountService
     public function deleteUser($id)
     {
         if ($this->conn === null) {
-            throw new RuntimeException('Không thể kết nối CSDL.');
+            throw new RuntimeException('Không thể kết nối CSDL SQL Server.');
         }
-        $stmt = $this->conn->prepare("DELETE FROM users WHERE id = :id");
+        $stmt = $this->conn->prepare("DELETE FROM dbo.users WHERE id = :id");
         $stmt->execute([':id' => (int)$id]);
     }
 }
