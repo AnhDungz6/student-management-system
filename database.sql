@@ -1,6 +1,6 @@
--- ============================================================================
+﻿-- ============================================================================
 -- STUDYHUB_HQTCSDL - TONG HOP CSDL SQL SERVER 2022 (T-SQL)
--- Tu dong ghep tu sql/01_CreateDatabase.sql -> sql/09_Security.sql
+-- Tu dong ghep tu sql/01_CreateDatabase.sql -> sql/09_Security.sql (gom 03b_Sections.sql)
 -- ============================================================================
 
 -- ============================================================================
@@ -26,6 +26,7 @@ GO
 USE StudyHub_HQTCSDL;
 GO
 GO
+
 -- ============================================================================
 -- 02_CreateTables.sql
 -- Thiết kế 10 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
@@ -238,12 +239,13 @@ BEGIN
 END;
 GO
 GO
+
 -- ============================================================================
 -- 03_InsertData.sql
 -- Sau khi nạp đủ 9 phần: 159 tài khoản, 12 giảng viên, 12 lớp, 150 sinh viên,
 -- 20 môn, 71 phân công, 912 điểm và 52 nhật ký trên CSDL mới.
 -- Phần 1–8 là bộ dữ liệu gốc, chỉ chèn khi từng bảng còn trống:
---   - 33 tài khoản (1 Admin, 6 Giảng viên, 26 Sinh viên)
+--   - 33 tài khoản (1 Giáo vụ khoa, 6 Giảng viên, 26 Sinh viên)
 --   - 6 Giảng viên, 6 Lớp học, 30 Sinh viên (SV001 -> SV030)
 --   - 10 Môn học (MH01 -> MH10; riêng MH10 chưa có điểm để demo xóa an toàn)
 --   - 29 Phân công giảng dạy qua 3 học kỳ (2024-1, 2024-2, 2025-1)
@@ -251,7 +253,7 @@ GO
 --   - 15 Bản ghi nhật ký kiểm toán (Audit Logs)
 --
 -- Mật khẩu mẫu (bcrypt):
---   Admin  : admin@studyhub.edu.vn                                   / admin123
+--   Giáo vụ khoa: admin@studyhub.edu.vn                             / admin123
 --   Teacher: gv.minh@, gv.lan@, gv.hung@, gv.ha@, gv.thang@, gv.maianh@studyhub.edu.vn / teacher123
 --   Student: an@, binh@, cuong@, huy@, trang@, ... (SV001 -> SV026)  / student123
 -- ============================================================================
@@ -263,8 +265,8 @@ IF NOT EXISTS (SELECT 1 FROM dbo.users)
 BEGIN
     SET IDENTITY_INSERT dbo.users ON;
     INSERT INTO dbo.users (id, fullname, email, password, role, created_at) VALUES
-    -- Quản trị viên (giữ 1 Admin để Trigger chặn xóa Admin cuối cùng hoạt động ngay)
-    (1,  N'Quản trị viên Hệ thống', N'admin@studyhub.edu.vn',     N'$2y$10$mEBVpgtoZ4gYT03zEspL.eruBa82ljHYNIcRD6Kk0bAFqN.4PbdcW', 'admin',   DATEADD(DAY, -90, SYSDATETIME())),
+    -- Giáo vụ khoa (giữ 1 tài khoản role='admin' để Trigger chặn xóa tài khoản cuối cùng hoạt động ngay)
+    (1,  N'Giáo vụ Khoa CNTT',      N'admin@studyhub.edu.vn',     N'$2y$10$mEBVpgtoZ4gYT03zEspL.eruBa82ljHYNIcRD6Kk0bAFqN.4PbdcW', 'admin',   DATEADD(DAY, -90, SYSDATETIME())),
     -- 2 Giảng viên gốc (ID 2..3)
     (2,  N'TS. Nguyễn Hoàng Minh',  N'gv.minh@studyhub.edu.vn',   N'$2y$10$AUUnMtIba48R3z4JFNd9yO.s2fVJKUHEPsd12awcQziwqUuuz4uyy', 'teacher', DATEADD(DAY, -85, SYSDATETIME())),
     (3,  N'ThS. Phạm Thị Lan',      N'gv.lan@studyhub.edu.vn',    N'$2y$10$AUUnMtIba48R3z4JFNd9yO.s2fVJKUHEPsd12awcQziwqUuuz4uyy', 'teacher', DATEADD(DAY, -85, SYSDATETIME())),
@@ -958,6 +960,7 @@ BEGIN CATCH
 END CATCH;
 GO
 GO
+
 USE StudyHub_HQTCSDL;
 GO
 -- Một CSDL cho khoa CNTT. Chỉ suy ra danh sách học từ lớp hành chính khi chuyển đổi lần đầu.
@@ -1018,9 +1021,13 @@ BEGIN
     ALTER TABLE dbo.grades WITH CHECK ADD CONSTRAINT fk_grades_enrollment
         FOREIGN KEY(student_id,subject_id,semester) REFERENCES dbo.enrollments(student_id,subject_id,semester);
 END;
+UPDATE dbo.users
+SET fullname = N'Giáo vụ Khoa CNTT'
+WHERE id = 1 AND role = 'admin' AND fullname = N'Quản trị viên Hệ thống';
 COMMIT;
 GO
 GO
+
 -- ============================================================================
 -- 04_Functions.sql
 -- 5 hàm vô hướng, 1 hàm trả bảng và 2 View giới hạn phạm vi dữ liệu
@@ -1177,6 +1184,7 @@ BEGIN
 END;
 GO
 GO
+
 -- ============================================================================
 -- 05_Views.sql
 -- 5 Views (TV1 -> TV5) viết bằng T-SQL
@@ -1297,6 +1305,7 @@ FROM dbo.audit_logs a
 LEFT JOIN dbo.users u ON u.email = a.changed_by;
 GO
 GO
+
 -- ============================================================================
 -- 06_StoredProcedures.sql
 -- 6 thủ tục nghiệp vụ và 2 thủ tục quản lý phiên
@@ -1591,6 +1600,7 @@ BEGIN
 END;
 GO
 GO
+
 -- ============================================================================
 -- 07_Triggers.sql
 -- 10 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
@@ -1784,7 +1794,7 @@ BEGIN
 END;
 GO
 
--- [TV5 - Trigger 7] Không cho phép xóa tài khoản Quản trị viên (admin) cuối cùng
+-- [TV5 - Trigger 7] Không cho phép xóa tài khoản Giáo vụ khoa (admin) cuối cùng
 CREATE OR ALTER TRIGGER dbo.trg_users_before_delete
 ON dbo.users
 INSTEAD OF DELETE
@@ -1801,7 +1811,7 @@ BEGIN
         SELECT @v_delete_admins = COUNT(*) FROM deleted   WHERE role = 'admin';
 
         IF (@v_total_admins - @v_delete_admins) <= 0
-            THROW 50023, N'Không thể xóa tài khoản Quản trị viên (admin) cuối cùng của hệ thống!', 1;
+            THROW 50023, N'Không thể xóa tài khoản Giáo vụ khoa (admin) cuối cùng của hệ thống!', 1;
     END
 
     DELETE u
@@ -1844,6 +1854,7 @@ BEGIN
 END;
 GO
 GO
+
 -- ============================================================================
 -- 08_Transactions.sql
 -- 5 Transactions đóng gói trong Stored Procedure (TV1 -> TV5)
@@ -2224,6 +2235,7 @@ BEGIN
 END;
 GO
 GO
+
 -- ============================================================================
 -- 09_Security.sql
 -- Mô hình phân quyền bảo mật SQL Server 2022:
@@ -2393,4 +2405,5 @@ GRANT SELECT ON dbo.v_visible_students TO role_teacher;
 GRANT SELECT ON dbo.v_visible_grades TO role_teacher;
 GRANT SELECT ON dbo.semesters TO role_teacher;
 DENY UPDATE, DELETE ON dbo.semesters TO role_admin;
+GO
 GO

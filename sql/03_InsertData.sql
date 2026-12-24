@@ -3,7 +3,7 @@
 -- Sau khi nạp đủ 9 phần: 159 tài khoản, 12 giảng viên, 12 lớp, 150 sinh viên,
 -- 20 môn, 71 phân công, 912 điểm và 52 nhật ký trên CSDL mới.
 -- Phần 1–8 là bộ dữ liệu gốc, chỉ chèn khi từng bảng còn trống:
---   - 33 tài khoản (1 Admin, 6 Giảng viên, 26 Sinh viên)
+--   - 33 tài khoản (1 Giáo vụ khoa, 6 Giảng viên, 26 Sinh viên)
 --   - 6 Giảng viên, 6 Lớp học, 30 Sinh viên (SV001 -> SV030)
 --   - 10 Môn học (MH01 -> MH10; riêng MH10 chưa có điểm để demo xóa an toàn)
 --   - 29 Phân công giảng dạy qua 3 học kỳ (2024-1, 2024-2, 2025-1)
@@ -11,7 +11,7 @@
 --   - 15 Bản ghi nhật ký kiểm toán (Audit Logs)
 --
 -- Mật khẩu mẫu (bcrypt):
---   Admin  : admin@studyhub.edu.vn                                   / admin123
+--   Giáo vụ khoa: admin@studyhub.edu.vn                             / admin123
 --   Teacher: gv.minh@, gv.lan@, gv.hung@, gv.ha@, gv.thang@, gv.maianh@studyhub.edu.vn / teacher123
 --   Student: an@, binh@, cuong@, huy@, trang@, ... (SV001 -> SV026)  / student123
 -- ============================================================================
@@ -23,8 +23,8 @@ IF NOT EXISTS (SELECT 1 FROM dbo.users)
 BEGIN
     SET IDENTITY_INSERT dbo.users ON;
     INSERT INTO dbo.users (id, fullname, email, password, role, created_at) VALUES
-    -- Quản trị viên (giữ 1 Admin để Trigger chặn xóa Admin cuối cùng hoạt động ngay)
-    (1,  N'Quản trị viên Hệ thống', N'admin@studyhub.edu.vn',     N'$2y$10$mEBVpgtoZ4gYT03zEspL.eruBa82ljHYNIcRD6Kk0bAFqN.4PbdcW', 'admin',   DATEADD(DAY, -90, SYSDATETIME())),
+    -- Giáo vụ khoa (giữ 1 tài khoản role='admin' để Trigger chặn xóa tài khoản cuối cùng hoạt động ngay)
+    (1,  N'Giáo vụ Khoa CNTT',      N'admin@studyhub.edu.vn',     N'$2y$10$mEBVpgtoZ4gYT03zEspL.eruBa82ljHYNIcRD6Kk0bAFqN.4PbdcW', 'admin',   DATEADD(DAY, -90, SYSDATETIME())),
     -- 2 Giảng viên gốc (ID 2..3)
     (2,  N'TS. Nguyễn Hoàng Minh',  N'gv.minh@studyhub.edu.vn',   N'$2y$10$AUUnMtIba48R3z4JFNd9yO.s2fVJKUHEPsd12awcQziwqUuuz4uyy', 'teacher', DATEADD(DAY, -85, SYSDATETIME())),
     (3,  N'ThS. Phạm Thị Lan',      N'gv.lan@studyhub.edu.vn',    N'$2y$10$AUUnMtIba48R3z4JFNd9yO.s2fVJKUHEPsd12awcQziwqUuuz4uyy', 'teacher', DATEADD(DAY, -85, SYSDATETIME())),

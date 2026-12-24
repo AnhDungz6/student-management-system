@@ -85,7 +85,7 @@
 
                         <div class="text-end">
                             <strong>
-                                <?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?>
+                                <?= htmlspecialchars($_SESSION['user_name'] ?? 'Giáo vụ khoa') ?>
                             </strong>
 
                             <p>

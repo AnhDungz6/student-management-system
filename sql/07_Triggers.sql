@@ -191,7 +191,7 @@ BEGIN
 END;
 GO
 
--- [TV5 - Trigger 7] Không cho phép xóa tài khoản Quản trị viên (admin) cuối cùng
+-- [TV5 - Trigger 7] Không cho phép xóa tài khoản Giáo vụ khoa (admin) cuối cùng
 CREATE OR ALTER TRIGGER dbo.trg_users_before_delete
 ON dbo.users
 INSTEAD OF DELETE
@@ -208,7 +208,7 @@ BEGIN
         SELECT @v_delete_admins = COUNT(*) FROM deleted   WHERE role = 'admin';
 
         IF (@v_total_admins - @v_delete_admins) <= 0
-            THROW 50023, N'Không thể xóa tài khoản Quản trị viên (admin) cuối cùng của hệ thống!', 1;
+            THROW 50023, N'Không thể xóa tài khoản Giáo vụ khoa (admin) cuối cùng của hệ thống!', 1;
     END
 
     DELETE u

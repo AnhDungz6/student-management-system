@@ -58,5 +58,8 @@ BEGIN
     ALTER TABLE dbo.grades WITH CHECK ADD CONSTRAINT fk_grades_enrollment
         FOREIGN KEY(student_id,subject_id,semester) REFERENCES dbo.enrollments(student_id,subject_id,semester);
 END;
+UPDATE dbo.users
+SET fullname = N'Giáo vụ Khoa CNTT'
+WHERE id = 1 AND role = 'admin' AND fullname = N'Quản trị viên Hệ thống';
 COMMIT;
 GO

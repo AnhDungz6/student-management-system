@@ -62,7 +62,7 @@
             
             <!-- Email Dang Nhap -->
             <div class="form-group">
-                <label class="form-label" for="login_identifier">Email đăng nhập (Admin / Giảng viên / Sinh viên)</label>
+                <label class="form-label" for="login_identifier">Email đăng nhập (Giáo vụ khoa / Giảng viên / Sinh viên)</label>
                 <div class="input-group-custom">
                     <span class="input-icon-left"><i class="bi bi-envelope"></i></span>
                     <input type="email" 

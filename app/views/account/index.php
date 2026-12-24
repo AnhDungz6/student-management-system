@@ -95,7 +95,7 @@
                             <?php if (!empty($users)): ?>
                                 <?php foreach ($users as $u):
                                     $roleBadge = match ($u['role']) {
-                                        'admin'   => ['bg' => 'rank-y', 'label' => 'Admin'],
+                                        'admin'   => ['bg' => 'rank-y', 'label' => 'Giáo vụ khoa'],
                                         'teacher' => ['bg' => 'rank-k', 'label' => 'Giảng viên'],
                                         default   => ['bg' => 'rank-xs', 'label' => 'Sinh viên'],
                                     };

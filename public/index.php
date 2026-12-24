@@ -99,7 +99,7 @@ if ($role === 'student') {
         $p = new ProfileController();
         ($action === 'changePassword' && $_SERVER['REQUEST_METHOD'] === 'POST') ? $p->changePassword() : $p->index();
     } else {
-        denyAccess('Sinh viên không có quyền truy cập chức năng quản trị!');
+        denyAccess('Sinh viên không có quyền truy cập chức năng của Giáo vụ khoa!');
     }
     exit;
 }
@@ -117,7 +117,7 @@ elseif ($controller === 'profile') {
 }
 // --- QUAN LY TAI KHOAN (ADMIN ONLY) ---
 elseif ($controller === 'account') {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được quản lý tài khoản hệ thống!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được quản lý tài khoản hệ thống!');
     require_once APP_ROOT . '/app/controllers/AccountController.php';
     $a = new AccountController();
     if ($action === 'store') {
@@ -133,10 +133,10 @@ elseif ($controller === 'class') {
     require_once APP_ROOT . '/app/controllers/ClassController.php';
     $cl = new ClassController();
     if ($action === 'store') {
-        if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được thêm lớp học!');
+        if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được thêm lớp hành chính!');
         $cl->store();
     } elseif ($action === 'delete') {
-        if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa lớp học!');
+        if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được xóa lớp hành chính!');
         $cl->delete($id);
     } else {
         $cl->index();
@@ -144,7 +144,7 @@ elseif ($controller === 'class') {
 }
 // --- NHAT KY HE THONG (ADMIN ONLY) ---
 elseif ($controller === 'audit') {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xem nhật ký hệ thống!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được xem nhật ký hệ thống!');
     require_once APP_ROOT . '/app/controllers/AuditController.php';
     (new AuditController())->index();
 }
@@ -153,25 +153,25 @@ elseif ($controller === 'student' && ($action === 'index' || empty($action))) {
     require_once APP_ROOT . '/app/controllers/StudentController.php';
     (new StudentController())->index();
 } elseif ($controller === 'student' && $action === 'transferClass') {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chuyển lớp sinh viên!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được chuyển lớp sinh viên!');
     require_once APP_ROOT . '/app/controllers/StudentController.php';
     (new StudentController())->transferClass();
 } elseif ($controller === 'student' && $action === 'registerWithAccount') {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được tiếp nhận sinh viên kèm tài khoản!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được tiếp nhận sinh viên kèm tài khoản!');
     require_once APP_ROOT . '/app/controllers/StudentController.php';
     (new StudentController())->registerWithAccount();
 } elseif ($controller === 'addStudent' || ($controller === 'student' && $action === 'add')) {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được thêm sinh viên!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được thêm sinh viên!');
     require_once APP_ROOT . '/app/controllers/StudentController.php';
     $c = new StudentController();
     $_SERVER['REQUEST_METHOD'] === 'POST' ? $c->store() : $c->add();
 } elseif ($controller === 'editStudent' || ($controller === 'student' && $action === 'edit')) {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chỉnh sửa sinh viên!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được chỉnh sửa sinh viên!');
     require_once APP_ROOT . '/app/controllers/StudentController.php';
     $c = new StudentController();
     $_SERVER['REQUEST_METHOD'] === 'POST' ? $c->update($id) : $c->edit($id);
 } elseif ($controller === 'deleteStudent' || ($controller === 'student' && $action === 'delete')) {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa sinh viên!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được xóa sinh viên!');
     require_once APP_ROOT . '/app/controllers/StudentController.php';
     (new StudentController())->delete($id);
 }
@@ -180,17 +180,17 @@ elseif ($controller === 'subject' && ($action === 'index' || empty($action))) {
     require_once APP_ROOT . '/app/controllers/SubjectController.php';
     (new SubjectController())->index();
 } elseif ($controller === 'addSubject' || ($controller === 'subject' && $action === 'add')) {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được thêm môn học!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được thêm môn học!');
     require_once APP_ROOT . '/app/controllers/SubjectController.php';
     $c = new SubjectController();
     ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_create'])) ? $c->store() : $c->add();
 } elseif ($controller === 'editSubject' || ($controller === 'subject' && $action === 'edit')) {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được sửa môn học!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được sửa môn học!');
     require_once APP_ROOT . '/app/controllers/SubjectController.php';
     $c = new SubjectController();
     ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_update'])) ? $c->update($id) : $c->edit($id);
 } elseif ($controller === 'deleteSubject' || ($controller === 'subject' && $action === 'delete')) {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa môn học!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được xóa môn học!');
     require_once APP_ROOT . '/app/controllers/SubjectController.php';
     (new SubjectController())->delete($id);
 }
@@ -206,7 +206,7 @@ elseif ($controller === 'grade' && ($action === 'index' || empty($action))) {
     require_once APP_ROOT . '/app/controllers/GradeController.php';
     (new GradeController())->createSemester();
 } elseif ($controller === 'grade' && $action === 'lockSemester') {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được chốt & khóa điểm học kỳ!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được chốt & khóa điểm học kỳ!');
     require_once APP_ROOT . '/app/controllers/GradeController.php';
     (new GradeController())->lockSemester();
 } elseif ($controller === 'addGrade' || ($controller === 'grade' && $action === 'add')) {
@@ -218,7 +218,7 @@ elseif ($controller === 'grade' && ($action === 'index' || empty($action))) {
     $c = new GradeController();
     ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_POST['btn_update'])) ? $c->update($id) : $c->edit($id);
 } elseif ($controller === 'deleteGrade' || ($controller === 'grade' && $action === 'delete')) {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được xóa bản ghi điểm!');
+    if ($role !== 'admin') denyAccess('Chỉ Giáo vụ khoa mới được xóa bản ghi điểm!');
     require_once APP_ROOT . '/app/controllers/GradeController.php';
     (new GradeController())->delete($id);
 }

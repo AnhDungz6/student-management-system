@@ -36,7 +36,7 @@
             <?php if ($role === 'admin'): ?>
                 <div class="page-banner">
                     <div class="page-banner-title">
-                        <h2>Xin chào, <?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></h2>
+                        <h2>Xin chào, <?= htmlspecialchars($_SESSION['user_name'] ?? 'Giáo vụ khoa') ?></h2>
                         <p>Theo dõi hồ sơ sinh viên, kết quả học tập và hoạt động học vụ trong khoa.</p>
                     </div>
                     <span class="badge-code" style="font-size:13px; padding:7px 14px;">

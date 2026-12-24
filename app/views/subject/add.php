@@ -90,7 +90,7 @@
 
                     <div class="user-info">
                         <div class="text-end">
-                            <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></strong>
+                            <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Giáo vụ khoa') ?></strong>
                             <p>Giáo vụ khoa</p>
                         </div>
 
