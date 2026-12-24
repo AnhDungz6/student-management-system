@@ -25,7 +25,7 @@
             <div class="page-banner">
                 <div class="page-banner-title">
                     <h2><?= $isAdmin ? 'Quản lý điểm sinh viên' : 'Quản lý điểm các lớp phụ trách' ?></h2>
-                    <p><?= $isAdmin ? 'Theo dõi, nhập điểm theo học kỳ, nhập điểm hàng loạt và chốt sổ điểm toàn trường.' : 'Nhập điểm từng sinh viên hoặc nhập nhanh theo bảng cho các lớp và môn bạn phụ trách.' ?></p>
+                    <p><?= $isAdmin ? 'Theo dõi, nhập điểm theo học kỳ, nhập điểm hàng loạt và chốt sổ điểm toàn khoa.' : 'Nhập điểm từng sinh viên hoặc nhập nhanh theo bảng cho các lớp và môn bạn phụ trách.' ?></p>
                 </div>
                 <div class="d-flex flex-wrap gap-2">
                     <button type="button" class="btn btn-sm btn-outline-primary fw-semibold px-3" style="border-radius:10px;" data-bs-toggle="modal" data-bs-target="#batchImportModal">
@@ -76,7 +76,7 @@
                         </div>
 
                         <div class="col-md-2 col-sm-6">
-                            <label class="form-label small fw-semibold text-secondary mb-1">Lớp học</label>
+                            <label class="form-label small fw-semibold text-secondary mb-1">Lớp học phần</label>
                             <select name="class" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
                                 <option value="">-- Tất cả --</option>
                                 <?php foreach ($classes as $c): ?>
@@ -134,7 +134,7 @@
                             <tr>
                                 <th>Mã SV</th>
                                 <th>Họ và tên</th>
-                                <th>Lớp</th>
+                                <th>Lớp học phần</th>
                                 <th>Môn học</th>
                                 <th class="text-center">Học kỳ</th>
                                 <th class="text-center">Điểm</th>
@@ -207,8 +207,8 @@
                 <div class="modal-body">
                     <div class="row g-2 mb-3">
                         <div class="col-md-4">
-                            <label class="form-label small fw-semibold">Chọn lớp học</label>
-                            <select id="batchClassSelect" class="form-select form-select-sm" style="border-radius:10px; height:38px;" required>
+                            <label class="form-label small fw-semibold">Lớp học phần</label>
+                            <select id="batchClassSelect" name="section_code" class="form-select form-select-sm" style="border-radius:10px; height:38px;" required>
                                 <?php foreach ($classes as $c): ?>
                                     <option value="<?= htmlspecialchars($c) ?>" <?= ($selectedClass === $c) ? 'selected' : '' ?>><?= htmlspecialchars($c) ?></option>
                                 <?php endforeach; ?>

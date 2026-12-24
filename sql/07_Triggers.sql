@@ -1,6 +1,6 @@
 -- ============================================================================
 -- 07_Triggers.sql
--- 8 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
+-- 10 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -214,5 +214,39 @@ BEGIN
     DELETE u
     FROM dbo.users u
     INNER JOIN deleted d ON u.id = d.id;
+END;
+GO
+
+-- Kiểm tra cả kỳ cũ và kỳ mới để không thể đổi kỳ nhằm sửa dữ liệu đã chốt.
+CREATE OR ALTER TRIGGER dbo.trg_course_sections_guard_semester
+ON dbo.course_sections
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1 FROM dbo.semesters k WITH (HOLDLOCK)
+        JOIN (SELECT semester FROM inserted UNION SELECT semester FROM deleted) t
+          ON t.semester = k.semester_code
+        WHERE k.status = 'locked'
+    )
+        THROW 50066, N'Không thể thay đổi lớp học phần của học kỳ đã khóa.', 1;
+END;
+GO
+
+-- Kiểm tra cả kỳ cũ và kỳ mới để không thể đổi kỳ nhằm sửa dữ liệu đã chốt.
+CREATE OR ALTER TRIGGER dbo.trg_teaching_assignments_guard_semester
+ON dbo.teaching_assignments
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1 FROM dbo.semesters k WITH (HOLDLOCK)
+        JOIN (SELECT semester FROM inserted UNION SELECT semester FROM deleted) t
+          ON t.semester = k.semester_code
+        WHERE k.status = 'locked'
+    )
+        THROW 50067, N'Không thể thay đổi phân công giảng dạy của học kỳ đã khóa.', 1;
 END;
 GO

@@ -15,8 +15,8 @@
 <body>
 <?php
     $isAdmin            = (($_SESSION['user_role'] ?? '') === 'admin');
-    $totalClasses       = count($classes);
-    $totalStudentsCount = count($students);
+    $totalClasses       = count($classReports);
+    $totalStudentsCount = count($gpaRanking);
     $avgAllGpa          = 0;
     $gradedCount        = 0;
     foreach ($gpaRanking as $item) {
@@ -39,7 +39,7 @@
             <div class="page-banner">
                 <div class="page-banner-title">
                     <h2><?= $isAdmin ? 'Thống kê &amp; Báo cáo Đào tạo' : 'Thống kê Kết quả Học tập' ?></h2>
-                    <p><?= $isAdmin ? 'Phân tích kết quả học tập, xếp hạng GPA và tỷ lệ đạt môn học trên toàn hệ thống.' : 'Phân tích kết quả học tập các lớp và môn học bạn được phân công phụ trách.' ?></p>
+                    <p><?= $isAdmin ? 'Phân tích kết quả học tập, xếp hạng GPA và tỷ lệ đạt môn học trên toàn khoa.' : 'Phân tích kết quả học tập các lớp và môn học bạn được phân công phụ trách.' ?></p>
                 </div>
                 <span class="badge-code" style="font-size:13px; padding:7px 14px;">
                     <i class="bi bi-calendar3 me-1"></i>Học kỳ <?= htmlspecialchars($selectedSemester ?: 'Tất cả') ?>
@@ -50,7 +50,7 @@
             <div class="kpi-grid">
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label"><?= $isAdmin ? 'Tổng số lớp' : 'Lớp phụ trách' ?></div>
+                        <div class="kpi-label"><?= $isAdmin ? 'Lớp học phần' : 'Học phần phụ trách' ?></div>
                         <div class="kpi-value"><?= $totalClasses ?></div>
                     </div>
                     <div class="kpi-icon purple"><i class="bi bi-diagram-3-fill"></i></div>
@@ -64,7 +64,7 @@
                 </div>
                 <div class="kpi-card">
                     <div>
-                        <div class="kpi-label">GPA trung bình mọi kỳ</div>
+                        <div class="kpi-label">GPA trung bình</div>
                         <div class="kpi-value"><?= number_format($avgAllGpa, 2) ?></div>
                     </div>
                     <div class="kpi-icon green"><i class="bi bi-award-fill"></i></div>
@@ -107,7 +107,7 @@
                 <div class="table-card-header">
                     <h4 class="table-card-title">
                         <i class="bi bi-bar-chart-fill text-primary"></i>
-                        <span>Báo cáo tổng hợp theo Lớp &amp; Học kỳ</span>
+                        <span>Báo cáo tổng hợp theo lớp học phần &amp; Học kỳ</span>
                     </h4>
                 </div>
                 <div class="p-3 border-bottom bg-light-subtle">
@@ -115,7 +115,7 @@
                         <input type="hidden" name="controller" value="report">
                         <input type="hidden" name="action" value="index">
                         <div class="col-md-4 col-sm-6">
-                            <label class="form-label small fw-semibold mb-1 text-secondary">Lớp học</label>
+                            <label class="form-label small fw-semibold mb-1 text-secondary">Lớp học phần</label>
                             <select name="class_id" class="form-select form-select-sm" style="border-radius: 10px; height: 38px;">
                                 <option value="0">-- Tất cả các lớp --</option>
                                 <?php foreach ($classes as $c): ?>
@@ -146,8 +146,8 @@
                     <table class="table-custom">
                         <thead>
                             <tr>
-                                <th>Mã lớp</th>
-                                <th>Tên lớp</th>
+                                <th>Lớp học phần</th>
+                                <th>Môn học</th>
                                 <th>Sĩ số</th>
                                 <th class="text-center">Lượt điểm</th>
                                 <th class="text-center">Điểm TB</th>
@@ -192,7 +192,7 @@
                         <div class="table-card-header">
                             <h4 class="table-card-title">
                                 <i class="bi bi-trophy-fill text-warning"></i>
-                                <span>GPA theo lớp · tất cả học kỳ</span>
+                                <span>GPA theo phạm vi đã chọn</span>
                             </h4>
                         </div>
                         <div class="table-responsive">
@@ -202,7 +202,7 @@
                                         <th class="text-center">#</th>
                                         <th>Mã SV</th>
                                         <th>Họ và tên</th>
-                                        <th>Lớp</th>
+                                        <th>Lớp hành chính</th>
                                         <th class="text-center">TC</th>
                                         <th class="text-center">GPA</th>
                                         <th class="text-center">Xếp loại</th>

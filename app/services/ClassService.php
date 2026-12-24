@@ -18,21 +18,7 @@ class ClassService
             return [];
         }
 
-        if ($role === 'teacher') {
-            if (empty($teacherId)) {
-                return [];
-            }
-            $sql = "SELECT DISTINCT c.*, t.full_name AS advisor_name
-                    FROM dbo.classes c
-                    INNER JOIN dbo.teaching_assignments ta ON ta.class_id = c.id
-                    LEFT JOIN dbo.teachers t ON t.id = c.advisor_id
-                    WHERE ta.teacher_id = :tid
-                    ORDER BY c.class_code ASC";
-            $stmt = $this->conn->prepare($sql);
-            $stmt->execute([':tid' => (int)$teacherId]);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
-        }
-
+        if ($role !== 'admin') return [];
         $sql = "SELECT c.*, t.full_name AS advisor_name
                 FROM dbo.classes c
                 LEFT JOIN dbo.teachers t ON t.id = c.advisor_id

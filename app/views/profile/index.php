@@ -14,7 +14,7 @@
 <body>
 <?php
     $roleLabel = match ($_SESSION['user_role'] ?? '') {
-        'admin'   => 'Quản trị hệ thống',
+        'admin'   => 'Giáo vụ khoa',
         'teacher' => 'Giảng viên',
         default   => 'Sinh viên',
     };

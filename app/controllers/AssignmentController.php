@@ -1,58 +1,77 @@
 <?php
-require_once APP_ROOT . '/app/services/ReportService.php';
-require_once APP_ROOT . '/app/services/SubjectService.php';
-
-require_once APP_ROOT . '/app/services/GradeService.php';
+foreach (['Section','Report','Subject','Grade'] as $name) {
+    require_once APP_ROOT . "/app/services/{$name}Service.php";
+}
 
 class AssignmentController
 {
     public function index()
     {
-        $reportService  = new ReportService();
-        $subjectService = new SubjectService();
-
-        $openSemesters = (new GradeService())->getAvailableSemesters(true);
-        $assignments  = $reportService->getTeachingAssignments('admin');
-        $teachers     = $reportService->getAllTeachers();
-        $classes      = $reportService->getAllClasses('admin');
-        $subjects     = $subjectService->getAllSubjects('admin');
-        $flashSuccess = $_SESSION['flash_success'] ?? null;
-        $flashError   = $_SESSION['flash_error'] ?? null;
-        unset($_SESSION['flash_success'], $_SESSION['flash_error']);
-
+        $role = $_SESSION['user_role'];
+        $admin = $role === 'admin';
+        $service = new SectionService();
+        $sections = $service->all();
+        $current = $service->find((int)($_GET['section'] ?? 0));
+        $id = (int)($current['id'] ?? 0);
+        $canEdit = $admin && $current && $current['status'] === 'open';
+        $roster = $id && $role !== 'student' ? $service->roster($id) : [];
+        $staff = [];
+        if ($admin) {
+            $reports = new ReportService();
+            $teachers = $reports->getAllTeachers();
+            $subjects = (new SubjectService())->getAllSubjects('admin');
+            $terms = (new GradeService())->getAvailableSemesters(true);
+            $students = $canEdit ? $service->eligibleStudents($id) : [];
+            foreach ($reports->getTeachingAssignments() as $row) $staff[$row['section_id']][] = $row;
+        }
+        $_SESSION['section_csrf'] ??= bin2hex(random_bytes(32));
+        $token = $_SESSION['section_csrf'];
+        $flashError = $_SESSION['flash_error'] ?? '';
+        $flashSuccess = $_SESSION['flash_success'] ?? '';
+        unset($_SESSION['flash_error'],$_SESSION['flash_success']);
         include APP_ROOT . '/app/views/assignment/index.php';
     }
 
-    public function store()
+    public function change($action)
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            try {
-                (new SubjectService())->assignTeacherSubject(
-                    (int)($_POST['teacher_id'] ?? 0),
-                    (int)($_POST['subject_id'] ?? 0),
-                    (int)($_POST['class_id'] ?? 0),
-                    trim($_POST['semester'] ?? '')
-                );
-                $_SESSION['flash_success'] = 'Phân công giảng dạy thành công!';
-            } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể phân công: ' . DbConnection::cleanSqlMessage($e);
-            }
-        }
-        header('Location: ?controller=assignment&action=index');
-        exit;
-    }
+        if ($_SESSION['user_role'] !== 'admin' || empty($_SESSION['section_csrf']) ||
+            !hash_equals($_SESSION['section_csrf'], (string)($_POST['csrf'] ?? ''))) denyAccess();
 
-    public function delete($id)
-    {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($id)) {
-            try {
-                (new ReportService())->deleteAssignment($id);
-                $_SESSION['flash_success'] = 'Đã hủy phân công giảng dạy thành công!';
-            } catch (PDOException $e) {
-                $_SESSION['flash_error'] = 'Không thể hủy phân công: ' . DbConnection::cleanSqlMessage($e);
+        $id = (int)($_POST['section_id'] ?? 0);
+        $service = new SectionService();
+        try {
+            if ($action === 'create') {
+                $id = $service->create($_POST['code'] ?? '', (int)($_POST['subject_id'] ?? 0),
+                    trim($_POST['semester'] ?? ''), (int)($_POST['capacity'] ?? 0));
+                $message = 'Đã mở lớp học phần. Bạn có thể phân công giảng viên và xếp sinh viên vào lớp.';
+            } else {
+                $section = $service->find($id);
+                if (!$section || $section['status'] !== 'open') throw new InvalidArgumentException('Lớp học phần không tồn tại hoặc đã khóa.');
+                switch ($action) {
+                    case 'store':
+                        (new SubjectService())->assignTeacherSubject((int)$_POST['teacher_id'],$section['subject_id'],$id,$section['semester']);
+                        $message = 'Đã phân công giảng viên.';
+                        break;
+                    case 'delete':
+                        (new ReportService())->deleteAssignment((int)$_POST['assignment_id'],$id);
+                        $message = 'Đã hủy phân công.';
+                        break;
+                    case 'enroll':
+                    case 'withdraw':
+                        $service->changeRoster($id,(int)$_POST['student_id'],$action === 'withdraw');
+                        $message = 'Đã cập nhật danh sách sinh viên.';
+                        break;
+                    default: denyAccess();
+                }
             }
+            $_SESSION['flash_success'] = $message;
+        } catch (InvalidArgumentException $e) {
+            $_SESSION['flash_error'] = $e->getMessage();
+        } catch (PDOException $e) {
+            $_SESSION['flash_error'] = in_array((int)($e->errorInfo[1] ?? 0),[2601,2627])
+                ? 'Mã lớp hoặc phân công đã tồn tại.' : DbConnection::cleanSqlMessage($e);
         }
-        header('Location: ?controller=assignment&action=index');
+        header('Location: ?controller=assignment&section='.$id);
         exit;
     }
 }

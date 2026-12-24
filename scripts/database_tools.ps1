@@ -14,9 +14,12 @@ function Invoke-StudyHubSql([string]$Server, [string]$Database, [string]$Sql) {
 }
 
 function Get-StudyHubSchema([string]$Database, [switch]$Seed) {
-    $batches = foreach ($number in 2..9) {
-        if ($number -eq 3 -and !$Seed) { continue }
-        $file = Get-Item (Join-Path $project ('sql\{0:00}_*.sql' -f $number))
+    $scripts = @('02_CreateTables.sql')
+    if ($Seed) { $scripts += '03_InsertData.sql' }
+    $scripts += '03b_Sections.sql'
+    $scripts += 4..9 | ForEach-Object { (Get-Item (Join-Path $project ('sql\{0:00}_*.sql' -f $_))).Name }
+    $batches = foreach ($name in $scripts) {
+        $file = Get-Item (Join-Path $project "sql\$name")
         $source = [IO.File]::ReadAllText($file.FullName)
         # Skip master and login creation. Existing SQL logins are required.
         $offset = $source.IndexOf('USE StudyHub_HQTCSDL;')

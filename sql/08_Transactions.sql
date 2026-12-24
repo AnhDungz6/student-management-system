@@ -96,7 +96,12 @@ BEGIN
         IF @v_code IS NULL
             THROW 50034, N'Không tìm thấy môn học cần xóa!', 1;
 
+        IF EXISTS (SELECT 1 FROM dbo.grades WHERE subject_id=@p_subject_id)
+            THROW 50020,N'Môn học đã có điểm.',1;
+        IF EXISTS (SELECT 1 FROM dbo.enrollments WHERE subject_id=@p_subject_id)
+            THROW 50065,N'Môn học đang có sinh viên tham gia.',1;
         DELETE FROM dbo.teaching_assignments WHERE subject_id = @p_subject_id;
+        DELETE FROM dbo.course_sections WHERE subject_id=@p_subject_id;
         DELETE FROM dbo.subjects             WHERE id = @p_subject_id;
 
         INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
@@ -119,7 +124,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_tx_batch_import_grades
     @p_payload    NVARCHAR(MAX),
     @p_changed_by NVARCHAR(100) = NULL,
     @p_actor_role VARCHAR(20)   = 'admin',
-    @p_teacher_id INT           = NULL
+    @p_teacher_id INT           = NULL,
+    @p_section_id INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -133,8 +139,7 @@ BEGIN
     DECLARE @v_score_str  NVARCHAR(30);
     DECLARE @v_score      DECIMAL(4,2);
     DECLARE @v_student_id INT;
-    DECLARE @v_class_id   INT;
-    DECLARE @v_grade_id   INT;
+    DECLARE @v_row_section_id INT;
     DECLARE @v_count      INT = 0;
     DECLARE @v_actor      NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
 
@@ -190,42 +195,21 @@ BEGIN
                     THROW 50038, N'Giá trị điểm phải nằm từ 0 đến 10! Đã hủy toàn bộ lượt nhập.', 1;
 
                 SET @v_student_id = NULL;
-                SET @v_class_id   = NULL;
-                SELECT TOP 1 @v_student_id = id, @v_class_id = class_id
+                SELECT TOP 1 @v_student_id = id
                 FROM dbo.students
                 WHERE student_code = @v_code;
 
                 IF @v_student_id IS NULL
                     THROW 50039, N'Tồn tại mã sinh viên không hợp lệ trong danh sách! Đã hủy toàn bộ lượt nhập.', 1;
 
-                IF @p_actor_role = 'teacher'
-                BEGIN
-                    IF @p_teacher_id IS NULL OR @v_class_id IS NULL
-                       OR dbo.fn_check_teacher_permission(@p_teacher_id, @p_subject_id, @v_class_id, @p_semester) = 0
-                    BEGIN
-                        THROW 50040, N'Giảng viên không được phân công giảng dạy môn học cho lớp của sinh viên trong học kỳ này! Đã hủy toàn bộ.', 1;
-                    END
-                END
+                -- Web cố định một lớp. Khi bỏ trống lớp trên SSMS, tra lại theo từng sinh viên.
+                SET @v_row_section_id = @p_section_id;
+                IF @v_row_section_id IS NULL
+                    SELECT @v_row_section_id=section_id FROM dbo.enrollments WITH(HOLDLOCK)
+                    WHERE student_id=@v_student_id AND subject_id=@p_subject_id AND semester=@p_semester;
 
-                SET @v_grade_id = NULL;
-                SELECT TOP 1 @v_grade_id = id
-                FROM dbo.grades
-                WHERE student_id = @v_student_id
-                  AND subject_id = @p_subject_id
-                  AND semester   = @p_semester;
-
-                IF @v_grade_id IS NOT NULL
-                BEGIN
-                    UPDATE dbo.grades
-                    SET score = @v_score, updated_at = SYSDATETIME()
-                    WHERE id = @v_grade_id;
-                END
-                ELSE
-                BEGIN
-                    INSERT INTO dbo.grades (student_id, subject_id, semester, score, status)
-                    VALUES (@v_student_id, @p_subject_id, @p_semester, @v_score, 'open');
-                END
-
+                EXEC dbo.sp_upsert_grade @v_student_id,@p_subject_id,@p_semester,@v_score,
+                                         @p_actor_role,@p_teacher_id,@v_row_section_id;
                 SET @v_count = @v_count + 1;
             END
         END

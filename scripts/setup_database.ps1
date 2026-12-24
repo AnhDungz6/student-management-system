@@ -146,10 +146,11 @@ $orderedScripts = @(
     @{ file = '01_CreateDatabase.sql';   label = 'Khoi tao Database StudyHub_HQTCSDL' },
     @{ file = '02_CreateTables.sql';     label = 'Tao 10 bang & rang buoc' },
     @{ file = '03_InsertData.sql';       label = 'Nap du lieu mau (neu bang dang trong)' },
-    @{ file = '04_Functions.sql';        label = 'Tao 6 Functions va 2 Views phan quyen' },
+    @{ file = '03b_Sections.sql'; label = 'Lop hoc phan va danh sach hoc' },
+    @{ file = '04_Functions.sql';        label = 'Tao ham va cac view theo phien' },
     @{ file = '05_Views.sql';            label = 'Tao 5 Views' },
-    @{ file = '06_StoredProcedures.sql'; label = 'Tao 8 Stored Procedures' },
-    @{ file = '07_Triggers.sql';         label = 'Tao 8 Triggers da ban ghi' },
+    @{ file = '06_StoredProcedures.sql'; label = 'Tao thu tuc nghiep vu' },
+    @{ file = '07_Triggers.sql';         label = 'Tao 10 Triggers da ban ghi' },
     @{ file = '08_Transactions.sql';     label = 'Tao 5 Transactions ACID' }
 )
 

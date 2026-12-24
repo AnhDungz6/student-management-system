@@ -37,10 +37,10 @@
                 <div class="page-banner">
                     <div class="page-banner-title">
                         <h2>Xin chào, <?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></h2>
-                        <p>Tổng quan tình hình đào tạo, xếp loại học lực và hoạt động quản trị hệ thống.</p>
+                        <p>Theo dõi hồ sơ sinh viên, kết quả học tập và hoạt động học vụ trong khoa.</p>
                     </div>
                     <span class="badge-code" style="font-size:13px; padding:7px 14px;">
-                        <i class="bi bi-calendar3 me-1"></i>Học kỳ 2025-1
+                        <i class="bi bi-building me-1"></i>Khoa Công nghệ thông tin
                     </span>
                 </div>
 
@@ -62,7 +62,7 @@
                     </div>
                     <div class="kpi-card">
                         <div>
-                            <div class="kpi-label">Lớp học</div>
+                            <div class="kpi-label">Lớp hành chính</div>
                             <div class="kpi-value"><?= count($classes) ?></div>
                         </div>
                         <div class="kpi-icon green"><i class="bi bi-building"></i></div>
@@ -142,7 +142,7 @@
                                     <i class="bi bi-chevron-right"></i>
                                 </a>
                                 <a href="?controller=assignment&action=index" class="btn btn-outline-primary text-start d-flex align-items-center justify-content-between py-2 px-3" style="border-radius:12px;">
-                                    <span><i class="bi bi-person-workspace me-2"></i>Phân công giảng dạy</span>
+                                    <span><i class="bi bi-person-workspace me-2"></i>Lớp học phần và phân công</span>
                                     <i class="bi bi-chevron-right"></i>
                                 </a>
                                 <a href="?controller=grade&action=index" class="btn btn-outline-primary text-start d-flex align-items-center justify-content-between py-2 px-3" style="border-radius:12px;">
@@ -165,10 +165,10 @@
                 <div class="page-banner">
                     <div class="page-banner-title">
                         <h2>Xin chào, <?= htmlspecialchars($_SESSION['user_name'] ?? 'Giảng viên') ?></h2>
-                        <p>Tổng quan hoạt động giảng dạy học kỳ 2025-1.</p>
+                        <p>Các học phần được phân công theo học kỳ.</p>
                     </div>
                     <span class="badge-code" style="font-size:13px; padding:7px 14px;">
-                        <i class="bi bi-calendar3 me-1"></i>Học kỳ 2025-1
+                        <i class="bi bi-building me-1"></i>Khoa Công nghệ thông tin
                     </span>
                 </div>
 
@@ -176,7 +176,7 @@
                 <div class="kpi-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
                     <div class="kpi-card">
                         <div>
-                            <div class="kpi-label">Lớp phụ trách</div>
+                            <div class="kpi-label">Lớp học phần</div>
                             <div class="kpi-value"><?= count($classes) ?></div>
                         </div>
                         <div class="kpi-icon purple"><i class="bi bi-building"></i></div>
@@ -211,7 +211,7 @@
                             <thead>
                                 <tr>
                                     <th>Môn học</th>
-                                    <th>Lớp học</th>
+                                    <th>Lớp học phần</th>
                                     <th class="text-center">Học kỳ</th>
                                     <th class="text-center">Sĩ số</th>
                                     <th class="text-center">Thao tác</th>
@@ -225,7 +225,7 @@
                                                 <span class="badge-code me-1"><?= htmlspecialchars($as['subject_code']) ?></span>
                                                 <span class="fw-semibold"><?= htmlspecialchars($as['subject_name']) ?></span>
                                             </td>
-                                            <td><?= htmlspecialchars($as['class_code'] . ' — ' . $as['class_name']) ?></td>
+                                            <td><?= htmlspecialchars($as['class_code']) ?></td>
                                             <td class="text-center"><span class="badge bg-light text-dark border"><?= htmlspecialchars($as['semester']) ?></span></td>
                                             <td class="text-center fw-semibold"><?= (int)$as['current_students'] ?> SV</td>
                                             <td class="text-center">
@@ -234,7 +234,7 @@
                                                        class="btn-purple-solid text-decoration-none py-1 px-3" style="font-size:12.5px;">
                                                         <i class="bi bi-pencil-square me-1"></i>Nhập điểm
                                                     </a>
-                                                    <a href="?controller=student&action=index&class_id=<?= (int)$as['class_id'] ?>"
+                                                    <a href="?controller=student&action=index&class_id=<?= (int)$as['section_id'] ?>"
                                                        class="btn btn-sm btn-outline-secondary" style="border-radius:10px; font-size:12.5px;">
                                                         <i class="bi bi-people me-1"></i>Xem SV
                                                     </a>
@@ -259,7 +259,7 @@
                         <h2>Xin chào, <?= htmlspecialchars($studentInfo['full_name'] ?? $_SESSION['user_name'] ?? 'Sinh viên') ?></h2>
                         <p>
                             <?php if (!empty($studentInfo)): ?>
-                                <strong><?= htmlspecialchars($studentInfo['student_code']) ?></strong> • Lớp <strong><?= htmlspecialchars($studentInfo['class_code'] ?? '') ?></strong> • Học kỳ 2025-1
+                                <strong><?= htmlspecialchars($studentInfo['student_code']) ?></strong> • Lớp <strong><?= htmlspecialchars($studentInfo['class_code'] ?? '') ?></strong> • Khoa Công nghệ thông tin
                             <?php else: ?>
                                 Theo dõi kết quả học tập, GPA tích lũy và tiến độ tín chỉ của bạn.
                             <?php endif; ?>

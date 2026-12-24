@@ -80,7 +80,7 @@
             <div class="form-group">
                 <div class="form-label-row">
                     <label for="login_password">Mật khẩu</label>
-                    <a href="javascript:void(0)" onclick="alert('Vui lòng liên hệ quản trị viên để được cấp lại mật khẩu.')" class="forgot-link">Quên mật khẩu?</a>
+                    <a href="javascript:void(0)" onclick="alert('Vui lòng liên hệ giáo vụ khoa để được cấp lại mật khẩu.')" class="forgot-link">Quên mật khẩu?</a>
                 </div>
                 <div class="input-group-custom">
                     <span class="input-icon-left"><i class="bi bi-lock"></i></span>
@@ -114,7 +114,7 @@
     <!-- Bottom Footer Links -->
     <div class="auth-footer">
         <span style="font-size: 13px; color: #64748b;">
-            <i class="bi bi-shield-check me-1"></i> Hệ thống Quản lý Đào tạo StudyHub
+            <i class="bi bi-shield-check me-1"></i> StudyHub · Khoa Công nghệ thông tin
         </span>
     </div>
 

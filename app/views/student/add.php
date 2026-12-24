@@ -100,7 +100,7 @@
                                     ? 'Sinh viên'
                                     : ((isset($_SESSION['user_role']) && $_SESSION['user_role'] === 'teacher')
                                         ? 'Giảng viên'
-                                        : 'Quản trị hệ thống') ?>
+                                        : 'Giáo vụ khoa') ?>
                             </p>
                         </div>
 

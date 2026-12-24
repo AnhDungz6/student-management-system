@@ -22,7 +22,7 @@
             <div class="page-banner">
                 <div class="page-banner-title">
                     <h2>Quản lý tài khoản hệ thống</h2>
-                    <p>Quản lý tài khoản Quản trị viên, Giảng viên và Sinh viên đồng bộ hồ sơ đào tạo.</p>
+                    <p>Quản lý tài khoản giáo vụ, giảng viên và sinh viên của khoa.</p>
                 </div>
                 <button type="button" class="btn-purple-solid" data-bs-toggle="modal" data-bs-target="#createAccountModal">
                     <i class="bi bi-person-plus-fill me-1"></i>Tạo tài khoản mới
@@ -57,7 +57,7 @@
                             <label class="form-label small fw-semibold text-secondary mb-1">Vai trò</label>
                             <select name="role" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
                                 <option value="">-- Tất cả vai trò --</option>
-                                <option value="admin" <?= ($roleFilter ?? '') === 'admin' ? 'selected' : '' ?>>Quản trị viên</option>
+                                <option value="admin" <?= ($roleFilter ?? '') === 'admin' ? 'selected' : '' ?>>Giáo vụ khoa</option>
                                 <option value="teacher" <?= ($roleFilter ?? '') === 'teacher' ? 'selected' : '' ?>>Giảng viên</option>
                                 <option value="student" <?= ($roleFilter ?? '') === 'student' ? 'selected' : '' ?>>Sinh viên</option>
                             </select>
@@ -156,7 +156,7 @@
                             <select name="role" id="roleSelect" class="form-select" style="border-radius:10px;">
                                 <option value="student">Sinh viên</option>
                                 <option value="teacher">Giảng viên</option>
-                                <option value="admin">Quản trị viên</option>
+                                <option value="admin">Giáo vụ khoa</option>
                             </select>
                         </div>
 
@@ -167,7 +167,7 @@
                                 <input type="text" name="student_code" id="studentCodeInput" class="form-control" style="border-radius:10px;" placeholder="VD: SV006">
                             </div>
                             <div class="col-md-5">
-                                <label class="form-label small fw-semibold">Lớp học</label>
+                                <label class="form-label small fw-semibold">Lớp hành chính</label>
                                 <select name="class_id" class="form-select" style="border-radius:10px;">
                                     <?php foreach ($classes as $c): ?>
                                         <option value="<?= (int)$c['id'] ?>"><?= htmlspecialchars($c['class_code'] . ' — ' . $c['class_name']) ?> (<?= (int)$c['current_students'] ?>/<?= (int)$c['max_students'] ?>)</option>
@@ -190,7 +190,7 @@
                                 <input type="text" name="teacher_code" class="form-control" style="border-radius:10px;" placeholder="VD: GV003">
                             </div>
                             <div class="col-md-7">
-                                <label class="form-label small fw-semibold">Khoa / Bộ môn</label>
+                                <label class="form-label small fw-semibold">Bộ môn trong khoa</label>
                                 <input type="text" name="department" class="form-control" style="border-radius:10px;" value="Công nghệ thông tin">
                             </div>
                         </div>

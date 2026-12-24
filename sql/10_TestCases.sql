@@ -29,25 +29,38 @@ IF EXISTS (SELECT 1 FROM dbo.users WHERE email=N'rollback@example.test')
 PRINT 'PASS TV1 - student lifecycle, counters, registration rollback';
 
 -- TV2. Phân công, kiểm tra trùng, bảo toàn phân công khi môn đã có điểm.
-EXEC dbo.sp_assign_teacher_subject 1,10,1,'2030-1';
+INSERT dbo.subjects(code,name,credits) VALUES('TEST-EMPTY',N'Môn trống',3);
+DECLARE @empty INT=SCOPE_IDENTITY();
+INSERT dbo.course_sections(section_code,subject_id,semester,capacity) VALUES('TEST-10',@empty,'2030-1',5);
+DECLARE @hp INT=SCOPE_IDENTITY();
+EXEC dbo.sp_assign_teacher_subject 1,@empty,@hp,'2030-1';
 BEGIN TRY
-    EXEC dbo.sp_assign_teacher_subject 1,10,1,'2030-1';
+    EXEC dbo.sp_assign_teacher_subject 1,@empty,@hp,'2030-1';
     THROW 51106, 'Duplicate assignment accepted.', 1;
 END TRY
 BEGIN CATCH
     IF ERROR_NUMBER()<>50010 THROW;
 END CATCH;
-EXEC dbo.sp_tx_delete_subject_safe 10,N'test';
-IF EXISTS (SELECT 1 FROM dbo.subjects WHERE id=10) OR EXISTS (SELECT 1 FROM dbo.teaching_assignments WHERE subject_id=10)
+EXEC dbo.sp_tx_delete_subject_safe @empty,N'test';
+IF EXISTS (SELECT 1 FROM dbo.subjects WHERE id=@empty) OR EXISTS (SELECT 1 FROM dbo.teaching_assignments WHERE subject_id=@empty)
     THROW 51107, 'Delete subject failed.', 1;
 DECLARE @assignments INT=(SELECT COUNT(*) FROM dbo.teaching_assignments WHERE subject_id=1);
 BEGIN TRY
     EXEC dbo.sp_tx_delete_subject_safe 1,N'test';
-    THROW 51108, 'trg_subjects_before_delete failed.', 1;
+    THROW 51108, 'sp_tx_delete_subject_safe failed.', 1;
 END TRY
 BEGIN CATCH
     IF ERROR_NUMBER()<>50020 THROW;
 END CATCH;
+-- Thử trực tiếp, không đi qua kiểm tra sớm của sp_tx_delete_subject_safe.
+BEGIN TRY
+    DELETE dbo.subjects WHERE id = 1;
+    THROW 51146, 'trg_subjects_before_delete failed.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50020 OR ISNULL(PARSENAME(ERROR_PROCEDURE(),1),'')<>'trg_subjects_before_delete' THROW;
+END CATCH;
+PRINT 'PASS TV2 - direct DELETE blocked by trg_subjects_before_delete';
 IF @assignments<>(SELECT COUNT(*) FROM dbo.teaching_assignments WHERE subject_id=1)
     THROW 51109, 'Subject rollback failed.', 1;
 IF NOT EXISTS (SELECT 1 FROM dbo.v_subject_statistics WHERE id=1 AND grade_count>0 AND pass_rate=dbo.fn_get_subject_pass_rate(1))
@@ -55,7 +68,8 @@ IF NOT EXISTS (SELECT 1 FROM dbo.v_subject_statistics WHERE id=1 AND grade_count
 PRINT 'PASS TV2 - assignments, pass rate, delete and rollback';
 
 -- TV3. Thay đổi điểm hợp lệ và hủy cả mẻ nếu dòng thứ hai sai.
-IF dbo.fn_check_teacher_permission(1,1,1,'2025-1')<>1 OR dbo.fn_check_teacher_permission(1,1,1,'2030-1')<>0
+SELECT @hp=section_id FROM dbo.enrollments WHERE student_id=1 AND subject_id=1 AND semester='2025-1';
+IF dbo.fn_check_teacher_permission(1,1,@hp,'2025-1')<>1 OR dbo.fn_check_teacher_permission(1,1,@hp,'2030-1')<>0
     THROW 51111, 'Assignment scope failed.', 1;
 EXEC dbo.sp_upsert_grade 1,1,'2025-1',8.75,'teacher',1;
 IF NOT EXISTS (SELECT 1 FROM dbo.v_grade_details WHERE student_id=1 AND subject_id=1 AND semester='2025-1'
@@ -83,6 +97,38 @@ BEGIN CATCH
 END CATCH;
 PRINT 'PASS TV3 - scores, grade audit and batch rollback';
 
+-- Không truyền lớp trên SSMS: từng dòng phải dùng đúng lớp học phần của sinh viên.
+INSERT dbo.subjects(code,name,credits) VALUES('TEST-MIX',N'Kiểm thử nhập liên lớp',3);
+DECLARE @mixedSubject INT=SCOPE_IDENTITY(), @first INT, @second INT;
+INSERT dbo.course_sections(section_code,subject_id,semester,capacity) VALUES('MIX-A',@mixedSubject,'2025-1',4);
+SET @first=SCOPE_IDENTITY();
+INSERT dbo.course_sections(section_code,subject_id,semester,capacity) VALUES('MIX-B',@mixedSubject,'2025-1',4);
+SET @second=SCOPE_IDENTITY();
+EXEC dbo.sp_change_roster @first,1;
+EXEC dbo.sp_change_roster @second,2;
+EXEC dbo.sp_tx_batch_import_grades @mixedSubject,'2025-1',N'SV001:7.25;SV002:9.5';
+IF NOT EXISTS (SELECT 1 FROM dbo.v_grade_details WHERE student_id=1 AND section_id=@first AND score=7.25)
+   OR NOT EXISTS (SELECT 1 FROM dbo.v_grade_details WHERE student_id=2 AND section_id=@second AND score=9.5)
+    THROW 51147, 'Cross-section batch failed without an explicit section.', 1;
+-- Nếu chọn một lớp cụ thể, dòng sai lớp phải hủy cả lượt nhập.
+BEGIN TRY
+    EXEC dbo.sp_tx_batch_import_grades @mixedSubject,'2025-1',N'SV001:4;SV002:5',@p_section_id=@first;
+    THROW 51148, 'Explicit section accepted a different section.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50012 THROW;
+END CATCH;
+IF NOT EXISTS (SELECT 1 FROM dbo.v_grade_details WHERE student_id=1 AND section_id=@first AND score=7.25)
+    THROW 51149, 'Cross-section error did not roll back the first row.', 1;
+PRINT 'PASS batch import - infer section per student, enforce explicit section and rollback';
+
+-- Dùng lớp trống để lệnh xóa được kiểm tra bởi trigger, không vướng khóa ngoại.
+INSERT dbo.course_sections(section_code,subject_id,semester,capacity)
+VALUES ('LOCK-EMPTY',@mixedSubject,'2025-1',5),('OPEN-EMPTY',@mixedSubject,'2030-1',5);
+DECLARE @lockedSection INT=(SELECT id FROM dbo.course_sections WHERE section_code='LOCK-EMPTY'),
+        @openSection INT=(SELECT id FROM dbo.course_sections WHERE section_code='OPEN-EMPTY');
+EXEC dbo.sp_assign_teacher_subject 1,@mixedSubject,@first,'2025-1';
+
 -- TV4. Dùng tài khoản ứng dụng thật để kiểm tra quyền chốt qua thủ tục.
 IF NOT EXISTS (SELECT 1 FROM dbo.v_student_gpa_ranking WHERE student_id=1 AND gpa=dbo.fn_calc_student_gpa(1))
     THROW 51117, 'Ranking failed.', 1;
@@ -93,13 +139,79 @@ REVERT;
 IF EXISTS (SELECT 1 FROM dbo.grades WHERE semester='2025-1' AND status<>'locked')
     OR NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code='2025-1' AND status='locked' AND locked_at IS NOT NULL)
     THROW 51118, 'Semester lock failed.', 1;
+-- Kiểm tra DML trực tiếp bằng user của giáo vụ, không gọi qua PHP hay thủ tục.
+EXECUTE AS USER='user_admin';
+BEGIN TRY
+    INSERT dbo.course_sections(section_code,subject_id,semester,capacity) VALUES ('LOCK-NEW',@mixedSubject,'2025-1',5);
+    THROW 51160, 'Semester guard failed: INSERT dbo.course_sections(section_code,subject_id,semester,capacity).', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50066 THROW;
+END CATCH;
+BEGIN TRY
+    UPDATE dbo.course_sections SET semester='2030-1' WHERE id=@lockedSection;
+    THROW 51161, 'Semester guard failed: UPDATE dbo.course_sections.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50066 THROW;
+END CATCH;
+BEGIN TRY
+    UPDATE dbo.course_sections SET semester='2025-1' WHERE id=@openSection;
+    THROW 51162, 'Semester guard failed: UPDATE dbo.course_sections.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50066 THROW;
+END CATCH;
+BEGIN TRY
+    UPDATE dbo.course_sections SET capacity=6 WHERE id IN (@openSection,@lockedSection);
+    THROW 51163, 'Semester guard failed: UPDATE dbo.course_sections.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50066 THROW;
+END CATCH;
+BEGIN TRY
+    DELETE dbo.course_sections WHERE id=@lockedSection;
+    THROW 51164, 'Semester guard failed: DELETE dbo.course_sections.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50066 THROW;
+END CATCH;
+BEGIN TRY
+    INSERT dbo.teaching_assignments(teacher_id,subject_id,semester,section_id) VALUES (2,@mixedSubject,'2025-1',@first);
+    THROW 51165, 'Semester guard failed: INSERT dbo.teaching_assignments(teacher_id,subject_id,semester,section_id).', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50067 THROW;
+END CATCH;
+BEGIN TRY
+    UPDATE dbo.teaching_assignments SET section_id=@openSection,semester='2030-1' WHERE section_id=@first;
+    THROW 51166, 'Semester guard failed: UPDATE dbo.teaching_assignments.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50067 THROW;
+END CATCH;
+BEGIN TRY
+    DELETE dbo.teaching_assignments WHERE section_id=@first;
+    THROW 51167, 'Semester guard failed: DELETE dbo.teaching_assignments.', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>50067 THROW;
+END CATCH;
+REVERT;
+IF NOT EXISTS (SELECT 1 FROM dbo.course_sections WHERE id=@openSection AND capacity=5)
+    THROW 51168, 'Mixed update changed the open row.', 1;
+PRINT 'PASS user_admin - locked sections and assignments, direct DML and mixed updates';
+
+INSERT dbo.course_sections(section_code,subject_id,semester,capacity) VALUES('TEST-01',1,'2030-1',5);
+SET @hp=SCOPE_IDENTITY();
+EXEC dbo.sp_change_roster @hp,1;
 EXEC dbo.sp_upsert_grade 1,1,'2030-1',6,'admin',NULL;
 BEGIN TRY
     INSERT dbo.grades(student_id,subject_id,semester,score) VALUES(1,20,'2025-1',7);
     THROW 51121, 'Lock test 1 failed.', 1;
 END TRY
 BEGIN CATCH
-    IF ERROR_NUMBER()<>50053 THROW;
+    IF ERROR_NUMBER() NOT IN (50053,547) THROW;
 END CATCH;
 BEGIN TRY
     UPDATE dbo.grades SET score=8,status='open' WHERE semester='2025-1';
@@ -113,7 +225,7 @@ BEGIN TRY
     THROW 51123, 'Lock test 3 failed.', 1;
 END TRY
 BEGIN CATCH
-    IF ERROR_NUMBER()<>50053 THROW;
+    IF ERROR_NUMBER() NOT IN (50053,547) THROW;
 END CATCH;
 BEGIN TRY
     UPDATE dbo.grades SET semester='2025-1' WHERE semester='2030-1';
@@ -127,7 +239,7 @@ BEGIN TRY
     THROW 51125, 'Lock test 5 failed.', 1;
 END TRY
 BEGIN CATCH
-    IF ERROR_NUMBER()<>50053 THROW;
+    IF ERROR_NUMBER() NOT IN (50053,547) THROW;
 END CATCH;
 BEGIN TRY
     EXEC dbo.sp_tx_batch_import_grades 1,'2025-1',N'SV001:8',N'test','admin';

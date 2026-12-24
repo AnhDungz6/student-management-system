@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Phân công giảng dạy - StudyHub</title>
+    <title>Lớp học phần - StudyHub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="asset/css/style.css">
@@ -16,130 +16,126 @@
     <?php $activeMenu = 'assignment'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
     <div class="main-area">
-        <?php $headerTitle = 'Phân công giảng dạy'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
+        <?php $headerTitle = 'Lớp học phần'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
         <main class="content">
-            <div class="page-banner">
-                <div class="page-banner-title">
-                    <h2>Phân công giảng dạy</h2>
-                    <p>Phân bổ giảng viên phụ trách từng môn học và lớp học theo học kỳ.</p>
-                </div>
-                <button type="button" class="btn-purple-solid" data-bs-toggle="modal" data-bs-target="#assignModal">
-                    <i class="bi bi-plus-circle-fill me-1"></i>Thêm phân công
-                </button>
-            </div>
-
-            <?php if (!empty($flashSuccess)): ?>
-                <div class="alert alert-success alert-dismissible fade show border-0 shadow-sm mb-3" style="border-radius:12px;">
-                    <i class="bi bi-check-circle-fill me-2"></i><?= htmlspecialchars($flashSuccess) ?>
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-            <?php endif; ?>
-            <?php if (!empty($flashError)): ?>
-                <div class="alert alert-danger alert-dismissible fade show border-0 shadow-sm mb-3" style="border-radius:12px;">
-                    <i class="bi bi-exclamation-triangle-fill me-2"></i><?= htmlspecialchars($flashError) ?>
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-            <?php endif; ?>
-
-            <div class="table-card mb-0">
-                <div class="table-card-header">
-                    <h4 class="table-card-title"><i class="bi bi-calendar2-week-fill text-primary"></i><span>Danh sách phân công hiện tại</span></h4>
-                    <span class="badge bg-light text-secondary border"><?= count($assignments) ?> phân công</span>
-                </div>
-                <div class="table-responsive">
-                    <table class="table-custom">
-                        <thead>
-                            <tr>
-                                <th>Học kỳ</th>
-                                <th>Giảng viên</th>
-                                <th>Môn học</th>
-                                <th>Lớp phụ trách</th>
-                                <th class="text-center">Sĩ số</th>
-                                <th class="text-center">Thao tác</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if (!empty($assignments)): ?>
-                                <?php foreach ($assignments as $as): ?>
-                                    <tr>
-                                        <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($as['semester']) ?></span></td>
-                                        <td class="fw-semibold"><?= htmlspecialchars($as['teacher_code'] . ' — ' . $as['teacher_name']) ?></td>
-                                        <td><span class="badge-code me-1"><?= htmlspecialchars($as['subject_code']) ?></span> <?= htmlspecialchars($as['subject_name']) ?></td>
-                                        <td><?= htmlspecialchars($as['class_code'] . ' — ' . $as['class_name']) ?></td>
-                                        <td class="text-center"><?= (int)$as['current_students'] ?> SV</td>
-                                        <td class="text-center">
-                                            <form method="POST" action="?controller=assignment&action=delete&id=<?= (int)$as['id'] ?>" class="d-inline" onsubmit="return confirm('Xác nhận hủy phân công này?')">
-                                                <button type="submit" class="btn btn-sm btn-outline-danger" style="border-radius:8px;" title="Hủy phân công">
-                                                    <i class="bi bi-trash3"></i>
-                                                </button>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            <?php else: ?>
-                                <tr><td colspan="6" class="text-center text-muted py-4">Chưa có phân công giảng dạy nào.</td></tr>
-                            <?php endif; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </main>
-    </div>
+<?php
+$esc = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+$fields = '<input type="hidden" name="csrf" value="'.$token.'"><input type="hidden" name="section_id" value="'.$id.'">';
+$gradeLink = static fn($s) => '?controller=grade&amp;'.http_build_query([
+    'class'=>$s['section_code'],'subject_id'=>$s['subject_id'],'semester'=>$s['semester']
+], '', '&amp;');
+?>
+<div class="page-banner">
+  <div class="page-banner-title">
+    <h2><?= $current ? $esc($current['section_code'].' · '.$current['subject_name']) : 'Lớp học phần' ?></h2>
+    <p>Khoa Công nghệ thông tin · <?= $current ? 'Học kỳ '.$esc($current['semester']).' · '.$current['current_students'].'/'.$current['capacity'].' sinh viên' :
+        match ($role) {
+            'admin'=>'Mở lớp, phân công giảng dạy và xếp sinh viên từ các lớp hành chính.',
+            'teacher'=>'Các lớp bạn được phân công giảng dạy.',
+            default=>'Danh sách các lớp bạn tham gia theo học kỳ.'
+        } ?></p>
+  </div>
+  <?php if ($current): ?><a class="btn btn-outline-secondary" href="?controller=assignment">Tất cả lớp học phần</a><?php endif ?>
 </div>
-
-<!-- MODAL PHAN CONG -->
-<div class="modal fade" id="assignModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow" style="border-radius:16px;">
-            <div class="modal-header border-bottom">
-                <h5 class="modal-title fw-bold"><i class="bi bi-person-workspace text-primary me-2"></i>Phân công giảng dạy mới</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <form method="POST" action="?controller=assignment&action=store">
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold">Giảng viên</label>
-                        <select name="teacher_id" class="form-select" style="border-radius:10px;" required>
-                            <?php foreach ($teachers as $t): ?>
-                                <option value="<?= (int)$t['id'] ?>"><?= htmlspecialchars($t['teacher_code'] . ' — ' . $t['full_name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold">Môn học</label>
-                        <select name="subject_id" class="form-select" style="border-radius:10px;" required>
-                            <?php foreach ($subjects as $sub): ?>
-                                <option value="<?= (int)$sub->getId() ?>"><?= htmlspecialchars($sub->getCode() . ' — ' . $sub->getName()) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="row g-2">
-                        <div class="col-7">
-                            <label class="form-label small fw-semibold">Lớp học</label>
-                            <select name="class_id" class="form-select" style="border-radius:10px;" required>
-                                <?php foreach ($classes as $c): ?>
-                                    <option value="<?= (int)$c['id'] ?>"><?= htmlspecialchars($c['class_code'] . ' — ' . $c['class_name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div class="col-5">
-                            <label class="form-label small fw-semibold">Học kỳ</label>
-                            <select name="semester" class="form-select" required>
-                                <?php include APP_ROOT . '/app/views/grade/semester_options.php'; ?>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer border-top">
-                    <button type="button" class="btn btn-light" style="border-radius:10px;" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn-purple-solid">Lưu phân công</button>
-                </div>
-            </form>
-        </div>
+<?php if ($flashError): ?><div class="alert alert-danger"><?= $esc($flashError) ?></div><?php endif ?>
+<?php if ($flashSuccess): ?><div class="alert alert-success"><?= $esc($flashSuccess) ?></div><?php endif ?>
+<?php if (!$current): ?>
+  <?php if ($admin): ?>
+    <details class="bg-white border rounded-4 p-3 mb-3">
+      <summary class="fw-semibold">Mở lớp học phần</summary>
+      <?php if (!$terms): ?><p class="mt-2">Hãy tạo học kỳ trong mục Quản lý điểm trước khi mở lớp.</p>
+      <?php else: ?>
+      <form method="post" action="?controller=assignment&amp;action=create" class="row g-2 mt-2 align-items-end">
+        <?= $fields ?>
+        <label class="col-md-3">Mã lớp học phần<input required class="form-control" name="code" maxlength="60" placeholder="HQTCSDL-01-2026"></label>
+        <label class="col-md-4">Môn học<select class="form-select" required name="subject_id">
+          <?php foreach ($subjects as $m): ?><option value="<?= (int)$m->getId() ?>"><?= $esc($m->getCode().' · '.$m->getName()) ?></option><?php endforeach ?>
+        </select></label>
+        <label class="col-md-2">Học kỳ<select class="form-select" required name="semester"><?php foreach ($terms as $term): ?><option><?= $esc($term) ?></option><?php endforeach ?></select></label>
+        <label class="col-md-1">Sĩ số<input type="number" class="form-control" min="1" required name="capacity" value="40"></label>
+        <div class="col-md-2"><button class="btn-purple-solid">Mở lớp</button></div>
+      </form>
+      <?php endif ?>
+    </details>
+  <?php endif ?>
+  <div class="bg-white border rounded-4 p-3">
+    <div class="d-flex gap-3 align-items-center mb-3 flex-wrap">
+      <h5 class="mb-0">Danh sách học phần (<?= count($sections) ?>)</h5>
+      <input type="search" class="form-control ms-auto" style="max-width:340px" id="sectionSearch" aria-label="Tìm lớp học phần" placeholder="Tìm theo mã lớp, tên môn, học kỳ…">
     </div>
-</div>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+    <div class="table-responsive">
+    <table class="table align-middle mb-0"><thead><tr><th>Học kỳ</th><th>Lớp học phần</th><th>Môn học</th>
+      <?php if ($admin): ?><th>Giảng viên</th><?php endif ?><th>Sĩ số</th><th>Trạng thái</th><th></th></tr></thead>
+      <tbody id="sectionRows">
+      <?php foreach ($sections as $s): ?>
+        <tr><td><?= $esc($s['semester']) ?></td><td><span class="badge-code"><?= $esc($s['section_code']) ?></span></td>
+        <td><?= $esc($s['subject_code'].' · '.$s['subject_name']) ?></td>
+        <?php if ($admin): ?><td><?= $esc(implode(', ',array_column($staff[$s['id']] ?? [],'teacher_name')) ?: 'Chưa phân công') ?></td><?php endif ?>
+        <td><?= $s['current_students'].'/'.$s['capacity'] ?></td><td><?= $s['status']==='open'?'Đang mở':'Đã khóa' ?></td>
+        <td class="text-end"><?php if ($role==='student'): ?>
+          <a href="?controller=report&amp;action=myGrades&amp;semester=<?= urlencode($s['semester']) ?>">Bảng điểm kỳ</a>
+        <?php else: ?><a class="btn btn-outline-primary btn-sm" href="?controller=assignment&amp;section=<?= (int)$s['id'] ?>"><?= $admin?'Quản lý':'Xem lớp' ?></a><?php endif ?></td></tr>
+      <?php endforeach ?>
+      </tbody>
+    </table>
+    <p id="noResults" class="text-center text-secondary p-3" <?= $sections?'hidden':'' ?>>Chưa có lớp học phần phù hợp.</p>
+    </div>
+  </div>
+  <script>
+    document.getElementById('sectionSearch').addEventListener('input', function () {
+      let found = false;
+      for (const row of document.querySelectorAll('#sectionRows tr')) {
+        row.hidden = !row.textContent.toLowerCase().includes(this.value.trim().toLowerCase());
+        if (!row.hidden) found = true;
+      }
+      document.getElementById('noResults').hidden = found;
+    });
+  </script>
+<?php elseif ($role !== 'student'): ?>
+  <?php if ($admin): ?>
+  <div class="bg-white rounded-4 border p-3 mb-3">
+    <h5>Phân công giảng dạy</h5>
+    <?php foreach ($staff[$id] ?? [] as $t): ?>
+    <form method="post" class="mb-2" action="?controller=assignment&amp;action=delete">
+      <?= $fields.$esc($t['teacher_code'].' · '.$t['teacher_name']) ?>
+      <?php if ($canEdit): ?><button class="btn btn-sm btn-outline-danger ms-2" name="assignment_id" value="<?= (int)$t['id'] ?>" onclick="return confirm('Hủy phân công và thu hồi quyền truy cập lớp này?')">Hủy phân công</button><?php endif ?>
+    </form>
+    <?php endforeach ?>
+    <?php if (empty($staff[$id])): ?><p class="text-secondary">Chưa phân công giảng viên.</p><?php endif ?>
+    <?php if ($canEdit): ?>
+    <form method="post" class="d-flex gap-2" action="?controller=assignment&amp;action=store">
+      <?= $fields ?><select name="teacher_id" class="form-select w-50" aria-label="Giảng viên" required>
+      <option value="">Chọn giảng viên</option>
+      <?php foreach ($teachers as $t): ?><option value="<?= (int)$t['id'] ?>"><?= $esc($t['teacher_code'].' · '.$t['full_name']) ?></option><?php endforeach ?>
+      </select><button class="btn-purple-solid">Phân công</button>
+    </form>
+    <?php endif ?>
+  </div>
+  <?php endif ?>
+  <div class="bg-white border rounded-4 p-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h5>Danh sách sinh viên</h5><a class="btn btn-outline-primary" href="<?= $gradeLink($current) ?>">Mở bảng điểm</a>
+    </div>
+    <?php if ($canEdit && $students): ?>
+    <form method="post" class="d-flex gap-2 mb-3" action="?controller=assignment&amp;action=enroll">
+      <?= $fields ?><select class="form-select w-50" name="student_id" aria-label="Sinh viên" required>
+        <option value="">Chọn sinh viên từ lớp hành chính</option>
+        <?php foreach ($students as $sv): ?><option value="<?= (int)$sv['id'] ?>"><?= $esc($sv['student_code'].' · '.$sv['full_name'].' · '.$sv['class_code']) ?></option><?php endforeach ?>
+      </select><button class="btn-purple-solid">Thêm vào lớp</button>
+    </form>
+    <?php elseif ($current['status']!=='open'): ?><p class="text-secondary">Học kỳ đã khóa. Chỉ được xem dữ liệu.</p>
+    <?php elseif ($admin && $current['current_students'] >= $current['capacity']): ?><p>Lớp đã đủ sĩ số.</p>
+    <?php elseif ($admin): ?><p class="text-secondary">Tất cả sinh viên đã được xếp lớp cho môn này trong học kỳ hiện tại.</p><?php endif ?>
+    <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Mã sinh viên</th><th>Họ tên</th><th>Lớp hành chính</th><th>Điểm</th><th></th></tr></thead><tbody>
+    <?php foreach ($roster as $sv): ?>
+      <tr><td><?= $esc($sv['student_code']) ?></td><td><?= $esc($sv['full_name']) ?></td><td><?= $esc($sv['class_code']) ?></td><td><?= $sv['grade_id']?'Đã nhập':'Chưa nhập' ?></td>
+      <td><?php if ($canEdit && !$sv['grade_id']): ?><form method="post" action="?controller=assignment&amp;action=withdraw"><?= $fields ?>
+        <button class="btn btn-sm btn-outline-danger" name="student_id" value="<?= (int)$sv['student_id'] ?>" onclick="return confirm('Rút sinh viên khỏi lớp học phần này?')">Rút khỏi lớp</button>
+      </form><?php endif ?></td></tr>
+    <?php endforeach ?>
+    </tbody></table></div>
+    <?php if (!$roster): ?><p class="text-center text-secondary">Chưa có sinh viên trong lớp học phần.</p><?php endif ?>
+  </div>
+<?php endif ?>
+</main></div></div></body></html>

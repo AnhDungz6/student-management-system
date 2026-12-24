@@ -1,4 +1,5 @@
 <?php
+require_once APP_ROOT . '/app/services/SectionService.php';
 require_once APP_ROOT . '/app/services/ReportService.php';
 require_once APP_ROOT . '/app/services/StudentService.php';
 require_once APP_ROOT . '/app/services/SubjectService.php';
@@ -11,17 +12,14 @@ class ReportController
         $role           = $_SESSION['user_role'] ?? 'admin';
         $teacherId      = $_SESSION['teacher_id'] ?? null;
         $reportService  = new ReportService();
-        $studentService = new StudentService();
+
 
         $selectedClassId  = (int)($_GET['class_id'] ?? 0);
         $semesters = (new GradeService())->getAvailableSemesters();
         $selectedSemester = trim($_GET['semester'] ?? '');
 
-        $classes      = $reportService->getAllClasses($role, $teacherId);
-        $students     = ($role === 'teacher')
-            ? $studentService->searchStudents('', 0, 'teacher', $teacherId)
-            : $studentService->getAllStudents();
-        $gpaRanking   = $reportService->getGpaRanking($selectedClassId, $role, $teacherId);
+        $classes      = (new SectionService())->all();
+        $gpaRanking   = $reportService->getGpaRanking($selectedClassId, $role, $teacherId, $selectedSemester);
         $classReports = $reportService->getClassReport($selectedClassId, $selectedSemester, $role, $teacherId);
         $subjectStats = $reportService->getSubjectStatistics($role, $teacherId, $selectedClassId, $selectedSemester);
 

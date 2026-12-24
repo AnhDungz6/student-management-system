@@ -25,7 +25,7 @@ class SubjectService
                 }
                 $sql = "SELECT DISTINCT s.*
                         FROM dbo.subjects s
-                        INNER JOIN dbo.teaching_assignments ta ON ta.subject_id = s.id
+                        INNER JOIN dbo.v_section_assignments ta ON ta.subject_id = s.id
                         WHERE ta.teacher_id = :tid";
                 $params = [':tid' => (int)$teacherId];
                 if ($kw !== '') {
@@ -148,7 +148,7 @@ class SubjectService
     }
 
     // [TV2 - SP] Phân công giảng viên dạy môn học & lớp
-    public function assignTeacherSubject($teacherId, $subjectId, $classId, $semester = '2025-1')
+    public function assignTeacherSubject($teacherId, $subjectId, $sectionId, $semester = '2025-1')
     {
         if ($this->conn == null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
@@ -157,7 +157,7 @@ class SubjectService
         $stmt->execute([
             ':tid' => (int)$teacherId,
             ':sid' => (int)$subjectId,
-            ':cid' => (int)$classId,
+            ':cid' => (int)$sectionId,
             ':sem' => trim($semester),
         ]);
         $stmt->closeCursor();

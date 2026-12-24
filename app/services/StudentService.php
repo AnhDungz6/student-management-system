@@ -60,16 +60,9 @@ class StudentService
                 $kw  = trim((string)$keyword);
                 $sql = "SELECT v.*
                         FROM dbo.v_student_overview v
-                        WHERE v.class_id IN (
-                            SELECT DISTINCT ta.class_id
-                            FROM dbo.teaching_assignments ta
-                            WHERE ta.teacher_id = :tid
-                        )";
-                $params = [':tid' => (int)$teacherId];
-                if ((int)$classId > 0) {
-                    $sql .= " AND v.class_id = :cid";
-                    $params[':cid'] = (int)$classId;
-                }
+                        WHERE EXISTS (SELECT 1 FROM dbo.v_roster r
+                            WHERE r.student_id=v.id AND (:allSections=0 OR r.section_id=:section))";
+                $params = [':allSections'=>(int)$classId, ':section'=>(int)$classId];
                 if ($kw !== '') {
                     $sql .= " AND (v.student_code LIKE :kw1 OR v.full_name LIKE :kw2 OR v.email LIKE :kw3)";
                     $like = '%' . $kw . '%';
@@ -105,8 +98,8 @@ class StudentService
             }
             $stmt = $this->conn->prepare(
                 "SELECT DISTINCT c.*
-                 FROM dbo.classes c
-                 INNER JOIN dbo.teaching_assignments ta ON ta.class_id = c.id
+                 FROM dbo.v_sections c
+                 INNER JOIN dbo.v_section_assignments ta ON ta.section_id = c.id
                  WHERE ta.teacher_id = :tid
                  ORDER BY c.class_code ASC"
             );

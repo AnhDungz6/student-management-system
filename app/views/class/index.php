@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Quản lý lớp học - StudyHub</title>
+    <title>Quản lý lớp hành chính - StudyHub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="asset/css/style.css">
@@ -17,17 +17,17 @@
     <?php $activeMenu = 'class'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
     <div class="main-area">
-        <?php $headerTitle = $isAdmin ? 'Quản lý lớp học' : 'Lớp học phụ trách'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
+        <?php $headerTitle = $isAdmin ? 'Quản lý lớp hành chính' : 'Lớp hành chính phụ trách'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
         <main class="content">
             <div class="page-banner">
                 <div class="page-banner-title">
-                    <h2><?= $isAdmin ? 'Danh mục Lớp học' : 'Các lớp học phụ trách' ?></h2>
-                    <p><?= $isAdmin ? 'Theo dõi sĩ số sinh viên, cố vấn học tập và quản lý danh sách các lớp đào tạo.' : 'Danh sách các lớp học bạn được phân công giảng dạy trong học kỳ.' ?></p>
+                    <h2><?= $isAdmin ? 'Danh mục Lớp hành chính' : 'Các lớp hành chính phụ trách' ?></h2>
+                    <p><?= $isAdmin ? 'Quản lý hồ sơ lớp, sĩ số và cố vấn. Chuyển lớp hành chính không thay đổi danh sách học phần.' : 'Danh sách các lớp hành chính bạn được phân công giảng dạy trong học kỳ.' ?></p>
                 </div>
                 <?php if ($isAdmin): ?>
                     <button type="button" class="btn-purple-solid" data-bs-toggle="modal" data-bs-target="#addClassModal">
-                        <i class="bi bi-plus-circle-fill me-1"></i>Thêm lớp học mới
+                        <i class="bi bi-plus-circle-fill me-1"></i>Thêm lớp hành chính mới
                     </button>
                 <?php endif; ?>
             </div>
@@ -47,7 +47,7 @@
 
             <div class="table-card mb-0">
                 <div class="table-card-header">
-                    <h4 class="table-card-title"><i class="bi bi-building text-primary"></i><span>Danh sách lớp học</span></h4>
+                    <h4 class="table-card-title"><i class="bi bi-building text-primary"></i><span>Danh sách lớp hành chính</span></h4>
                     <span class="badge bg-light text-secondary border"><?= count($classes) ?> lớp</span>
                 </div>
                 <div class="table-responsive">
@@ -93,7 +93,7 @@
                                     </tr>
                                 <?php endforeach; ?>
                             <?php else: ?>
-                                <tr><td colspan="5" class="text-center text-muted py-4">Chưa có lớp học nào.</td></tr>
+                                <tr><td colspan="5" class="text-center text-muted py-4">Chưa có lớp hành chính nào.</td></tr>
                             <?php endif; ?>
                         </tbody>
                     </table>
@@ -108,7 +108,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow" style="border-radius:16px;">
             <div class="modal-header border-bottom">
-                <h5 class="modal-title fw-bold"><i class="bi bi-building-add text-primary me-2"></i>Thêm lớp học mới</h5>
+                <h5 class="modal-title fw-bold"><i class="bi bi-building-add text-primary me-2"></i>Thêm lớp hành chính mới</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form method="POST" action="?controller=class&action=store">
@@ -139,7 +139,7 @@
                 </div>
                 <div class="modal-footer border-top">
                     <button type="button" class="btn btn-light" style="border-radius:10px;" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn-purple-solid">Lưu lớp học</button>
+                    <button type="submit" class="btn-purple-solid">Lưu lớp hành chính</button>
                 </div>
             </form>
         </div>

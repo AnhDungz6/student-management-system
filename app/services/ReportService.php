@@ -13,44 +13,28 @@ class ReportService
     }
 
     // [TV4 - View] Bảng xếp hạng GPA (ORDER BY tường minh giảm dần theo GPA)
-    public function getGpaRanking($classId = 0, $role = 'admin', $teacherId = null)
+    public function getGpaRanking($classId = 0, $role = 'admin', $teacherId = null, $semester = '')
     {
-        if ($this->conn === null) {
-            return [];
+        if (!$this->conn || ($role === 'teacher' && !$teacherId)) return [];
+        if (!$classId && !$semester) {
+            return $this->conn->query('SELECT * FROM dbo.v_student_gpa_ranking ORDER BY gpa DESC, earned_credits DESC, student_code')->fetchAll();
         }
-        if ($role === 'teacher') {
-            if (empty($teacherId)) {
-                return [];
-            }
-            $sql = "SELECT r.*
-                    FROM dbo.v_student_gpa_ranking r
-                    WHERE r.class_id IN (
-                        SELECT DISTINCT ta.class_id FROM dbo.teaching_assignments ta WHERE ta.teacher_id = :tid
-                    )";
-            $params = [':tid' => (int)$teacherId];
-            if ($classId > 0) {
-                $sql .= " AND r.class_id = :cid";
-                $params[':cid'] = (int)$classId;
-            }
-            $sql .= " ORDER BY r.gpa DESC, r.earned_credits DESC, r.student_code ASC";
-            $stmt = $this->conn->prepare($sql);
-            $stmt->execute($params);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
-        }
-
-        if ($classId > 0) {
-            $stmt = $this->conn->prepare(
-                "SELECT * FROM dbo.v_student_gpa_ranking WHERE class_id = :cid ORDER BY gpa DESC, earned_credits DESC, student_code ASC"
-            );
-            $stmt->execute([':cid' => (int)$classId]);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
-        }
-
-        $stmt = $this->conn->query("SELECT * FROM dbo.v_student_gpa_ranking ORDER BY gpa DESC, earned_credits DESC, student_code ASC");
-        return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        $stmt = $this->conn->prepare("WITH results AS (
+            SELECT r.student_id,r.student_code,r.full_name,r.class_code,
+                   COUNT(g.id) graded_subjects,
+                   SUM(CASE WHEN g.score>=4 THEN m.credits ELSE 0 END) earned_credits,
+                   CAST(SUM(g.score*m.credits)/NULLIF(SUM(CASE WHEN g.id IS NOT NULL THEN m.credits END),0) AS decimal(4,2)) gpa
+            FROM dbo.v_roster r JOIN dbo.subjects m ON m.id=r.subject_id
+            LEFT JOIN dbo.v_visible_grades g ON g.section_id=r.section_id AND g.student_id=r.student_id
+            WHERE (?=0 OR r.section_id=?) AND (?='' OR r.semester=?)
+            GROUP BY r.student_id,r.student_code,r.full_name,r.class_code)
+            SELECT *, CASE WHEN graded_subjects=0 THEN N'Chưa có điểm' WHEN gpa>=9 THEN N'Xuất sắc'
+                WHEN gpa>=8 THEN N'Giỏi' WHEN gpa>=6.5 THEN N'Khá' WHEN gpa>=5 THEN N'Trung bình' ELSE N'Yếu' END academic_rank
+            FROM results ORDER BY gpa DESC, earned_credits DESC, student_code");
+        $stmt->execute([$classId,$classId,$semester,$semester]);
+        return $stmt->fetchAll();
     }
 
-    // [TV4 - SP] Báo cáo tổng hợp theo lớp & học kỳ (teacher chỉ thống kê điểm trong môn phụ trách)
     public function getClassReport($classId = 0, $semester = '2025-1', $role = 'admin', $teacherId = null)
     {
         if ($this->conn === null) {
@@ -58,55 +42,7 @@ class ReportService
         }
         $semester = trim((string)$semester);
 
-        if ($role === 'teacher') {
-            if (empty($teacherId)) {
-                return [];
-            }
-            $sql = "SELECT
-                        c.id AS class_id,
-                        c.class_code,
-                        c.class_name,
-                        c.current_students,
-                        c.max_students,
-                        COUNT(DISTINCT g.id) AS total_grade_entries,
-                        CAST(ISNULL(ROUND(AVG(g.score), 2), 0.00) AS DECIMAL(4,2)) AS avg_score,
-                        ISNULL(SUM(CASE WHEN g.score >= 8.00 THEN 1 ELSE 0 END), 0) AS excellent_count,
-                        ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN 1 ELSE 0 END), 0) AS passed_count,
-                        ISNULL(SUM(CASE WHEN g.score < 4.00 THEN 1 ELSE 0 END), 0)  AS failed_count
-                    FROM dbo.classes c
-                    INNER JOIN (
-                        SELECT DISTINCT class_id
-                        FROM dbo.teaching_assignments
-                        WHERE teacher_id = :tid1
-                          AND (:sem1 = '' OR semester = :sem2)
-                    ) tc ON tc.class_id = c.id
-                    LEFT JOIN dbo.v_visible_students s ON s.class_id = c.id
-                    LEFT JOIN dbo.v_visible_grades g ON g.student_id = s.id
-                        AND (:sem3 = '' OR g.semester = :sem4)
-                        AND EXISTS (
-                            SELECT 1 FROM dbo.teaching_assignments ta2
-                            WHERE ta2.teacher_id = :tid2
-                              AND ta2.class_id   = c.id
-                              AND ta2.subject_id = g.subject_id
-                              AND ta2.semester   = g.semester
-                        )
-                    WHERE (:cid1 = 0 OR c.id = :cid2)
-                    GROUP BY c.id, c.class_code, c.class_name, c.current_students, c.max_students
-                    ORDER BY c.class_code ASC";
-            $stmt = $this->conn->prepare($sql);
-            $stmt->execute([
-                ':tid1' => (int)$teacherId,
-                ':tid2' => (int)$teacherId,
-                ':sem1' => $semester,
-                ':sem2' => $semester,
-                ':sem3' => $semester,
-                ':sem4' => $semester,
-                ':cid1' => (int)$classId,
-                ':cid2' => (int)$classId,
-            ]);
-            return $stmt->fetchAll(PDO::FETCH_ASSOC);
-        }
-
+        if ($role === 'teacher' && !$teacherId) return [];
         $stmt = $this->conn->prepare("EXEC dbo.sp_get_class_report :cid, :sem");
         $stmt->execute([
             ':cid' => (int)$classId,
@@ -128,13 +64,13 @@ class ReportService
         $where = ['1=1'];
         $params = [];
         if ($role === 'teacher') {
-            $where[] = "EXISTS (SELECT 1 FROM dbo.teaching_assignments a
-                        WHERE a.teacher_id=:tid AND a.class_id=g.class_id
+            $where[] = "EXISTS (SELECT 1 FROM dbo.v_section_assignments a
+                        WHERE a.teacher_id=:tid AND a.section_id=g.section_id
                           AND a.semester=g.semester AND a.subject_id=g.subject_id)";
             $params[':tid'] = (int)$teacherId;
         }
         if ($classId > 0) {
-            $where[] = 'g.class_id=:cid';
+            $where[] = 'g.section_id=:cid';
             $params[':cid'] = (int)$classId;
         }
         if ($semester !== '') {
@@ -198,8 +134,8 @@ class ReportService
             }
             $stmt = $this->conn->prepare(
                 "SELECT DISTINCT c.*
-                 FROM dbo.classes c
-                 INNER JOIN dbo.teaching_assignments ta ON ta.class_id = c.id
+                 FROM dbo.v_sections c
+                 INNER JOIN dbo.v_section_assignments ta ON ta.section_id = c.id
                  WHERE ta.teacher_id = :tid
                  ORDER BY c.class_code ASC"
             );
@@ -224,14 +160,14 @@ class ReportService
         if ($this->conn === null) {
             return [];
         }
-        $sql = "SELECT ta.id, ta.semester, ta.teacher_id, ta.subject_id, ta.class_id,
+        $sql = "SELECT ta.id, ta.semester, ta.teacher_id, ta.subject_id, ta.section_id,
                        t.teacher_code, t.full_name AS teacher_name,
                        sub.code AS subject_code, sub.name AS subject_name, sub.credits,
                        c.class_code, c.class_name, c.current_students
-                FROM dbo.teaching_assignments ta
+                FROM dbo.v_section_assignments ta
                 INNER JOIN dbo.teachers t   ON t.id   = ta.teacher_id
                 INNER JOIN dbo.subjects sub ON sub.id = ta.subject_id
-                INNER JOIN dbo.classes  c   ON c.id   = ta.class_id";
+                INNER JOIN dbo.v_sections c   ON c.id   = ta.section_id";
         if ($role === 'teacher') {
             if (empty($teacherId)) {
                 return [];
@@ -246,12 +182,14 @@ class ReportService
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    public function deleteAssignment($id)
+    public function deleteAssignment($id, $sectionId)
     {
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối CSDL.');
         }
-        $stmt = $this->conn->prepare("DELETE FROM dbo.teaching_assignments WHERE id = :id");
-        $stmt->execute([':id' => (int)$id]);
+        $stmt = $this->conn->prepare("DELETE a FROM dbo.teaching_assignments a JOIN dbo.semesters k
+            ON k.semester_code=a.semester WHERE a.id=:id AND a.section_id=:section AND k.status='open'");
+        $stmt->execute([':id' => (int)$id, ':section' => $sectionId]);
+        if (!$stmt->rowCount()) throw new InvalidArgumentException('Phân công không tồn tại hoặc học kỳ đã khóa.');
     }
 }

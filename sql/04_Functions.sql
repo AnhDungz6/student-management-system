@@ -18,28 +18,42 @@ RETURNS TABLE AS RETURN (
 );
 GO
 
--- Hai View phụ trợ để các hàm tính GPA, tỷ lệ đạt cũng dùng cùng phạm vi.
-CREATE OR ALTER VIEW dbo.v_visible_students AS
-SELECT s.* FROM dbo.students s
-WHERE USER_NAME() IN (N'dbo',N'user_admin') OR EXISTS (
-    SELECT 1 FROM dbo.fn_session_user() a
-    WHERE (a.role='student' AND a.user_id=s.user_id)
-       OR (a.role='teacher' AND EXISTS (
-           SELECT 1 FROM dbo.teaching_assignments ta
-           WHERE ta.teacher_id=a.teacher_id AND ta.class_id=s.class_id))
+-- Chỉ công bố lớp học phần thuộc phiên đăng nhập hiện tại.
+CREATE OR ALTER VIEW dbo.v_sections AS
+SELECT h.id,h.section_code,h.section_code AS class_code,m.name AS class_name,h.capacity AS max_students,
+       h.semester,h.subject_id,m.code AS subject_code,m.name AS subject_name,
+       h.capacity, k.status, (SELECT COUNT(*) FROM dbo.enrollments e WHERE e.section_id=h.id) AS current_students
+FROM dbo.course_sections h JOIN dbo.subjects m ON m.id=h.subject_id
+JOIN dbo.semesters k ON k.semester_code=h.semester
+WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
+    SELECT 1 FROM dbo.fn_session_user() a WHERE
+    (a.role='teacher' AND EXISTS(SELECT 1 FROM dbo.teaching_assignments t WHERE t.section_id=h.id AND t.teacher_id=a.teacher_id))
+    OR (a.role='student' AND EXISTS(SELECT 1 FROM dbo.enrollments e JOIN dbo.students s ON s.id=e.student_id
+                                   WHERE e.section_id=h.id AND s.user_id=a.user_id))
 );
 GO
+CREATE OR ALTER VIEW dbo.v_section_assignments AS
+SELECT t.id,t.teacher_id,t.section_id,t.subject_id,t.semester
+FROM dbo.teaching_assignments t
+WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS(
+    SELECT 1 FROM dbo.fn_session_user() a WHERE a.role='teacher' AND a.teacher_id=t.teacher_id);
+GO
+CREATE OR ALTER VIEW dbo.v_roster AS
+SELECT e.section_id,e.subject_id,e.semester,e.student_id,h.section_code,s.student_code,s.full_name,s.class_id,c.class_code
+FROM dbo.enrollments e JOIN dbo.students s ON s.id=e.student_id
+JOIN dbo.v_sections h ON h.id=e.section_id LEFT JOIN dbo.classes c ON c.id=s.class_id
+WHERE USER_NAME() IN ('dbo','user_admin','user_teacher') OR EXISTS (
+    SELECT 1 FROM dbo.fn_session_user() a WHERE a.role='student' AND a.user_id=s.user_id);
+GO
+CREATE OR ALTER VIEW dbo.v_visible_students AS
+SELECT s.* FROM dbo.students s
+WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
+    SELECT 1 FROM dbo.fn_session_user() a WHERE a.role='student' AND a.user_id=s.user_id)
+    OR EXISTS (SELECT 1 FROM dbo.v_roster r WHERE r.student_id=s.id);
+GO
 CREATE OR ALTER VIEW dbo.v_visible_grades AS
-SELECT g.* FROM dbo.grades g
-JOIN dbo.students s ON s.id=g.student_id
-WHERE USER_NAME() IN (N'dbo',N'user_admin') OR EXISTS (
-    SELECT 1 FROM dbo.fn_session_user() a
-    WHERE (a.role='student' AND a.user_id=s.user_id)
-       OR (a.role='teacher' AND EXISTS (
-           SELECT 1 FROM dbo.teaching_assignments ta
-           WHERE ta.teacher_id=a.teacher_id AND ta.class_id=s.class_id
-             AND ta.subject_id=g.subject_id AND ta.semester=g.semester))
-);
+SELECT g.*,r.section_id,r.section_code FROM dbo.grades g JOIN dbo.v_roster r
+ON r.student_id=g.student_id AND r.subject_id=g.subject_id AND r.semester=g.semester;
 GO
 
 -- [TV1 - Function 1] Đếm số sinh viên hiện tại trong một lớp
@@ -119,7 +133,7 @@ GO
 CREATE OR ALTER FUNCTION dbo.fn_check_teacher_permission(
     @p_teacher_id INT,
     @p_subject_id INT,
-    @p_class_id   INT,
+    @p_section_id   INT,
     @p_semester   VARCHAR(20)
 )
 RETURNS BIT
@@ -127,11 +141,12 @@ AS
 BEGIN
     IF EXISTS (
         SELECT 1
-        FROM dbo.teaching_assignments
+        FROM dbo.teaching_assignments WITH(HOLDLOCK)
         WHERE teacher_id = @p_teacher_id
+          AND (USER_NAME() IN ('dbo','user_admin') OR EXISTS(SELECT 1 FROM dbo.fn_session_user() a WHERE a.teacher_id=@p_teacher_id AND a.role='teacher'))
           AND subject_id = @p_subject_id
-          AND class_id   = @p_class_id
-          AND (@p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = '' OR semester = @p_semester)
+          AND section_id   = @p_section_id
+          AND semester = @p_semester
     )
         RETURN 1;
 

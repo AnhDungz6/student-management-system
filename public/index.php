@@ -73,6 +73,19 @@ function denyAccess($message = 'Bạn không có quyền truy cập chức năng
     exit;
 }
 
+// Cùng danh mục, phạm vi do SQL Server xác định theo phiên.
+if ($controller === 'assignment' || ($controller === 'class' && $role === 'teacher')) {
+    require_once APP_ROOT . '/app/controllers/AssignmentController.php';
+    $sections = new AssignmentController();
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if ($role !== 'admin') denyAccess();
+        $sections->change($action);
+    } else {
+        $sections->index();
+    }
+    exit;
+}
+
 // 4. Phan luong cho SINH VIEN (Tong quan hoc tap, Bang diem ca nhan, Ho so & Doi mat khau)
 if ($role === 'student') {
     if ($controller === 'home' || empty($controller)) {
@@ -127,19 +140,6 @@ elseif ($controller === 'class') {
         $cl->delete($id);
     } else {
         $cl->index();
-    }
-}
-// --- PHAN CONG GIANG DAY (ADMIN ONLY) ---
-elseif ($controller === 'assignment') {
-    if ($role !== 'admin') denyAccess('Chỉ Quản trị viên mới được quản lý phân công giảng dạy!');
-    require_once APP_ROOT . '/app/controllers/AssignmentController.php';
-    $as = new AssignmentController();
-    if ($action === 'store') {
-        $as->store();
-    } elseif ($action === 'delete') {
-        $as->delete($id);
-    } else {
-        $as->index();
     }
 }
 // --- NHAT KY HE THONG (ADMIN ONLY) ---

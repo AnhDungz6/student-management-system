@@ -91,7 +91,7 @@
                     <div class="user-info">
                         <div class="text-end">
                             <strong><?= htmlspecialchars($_SESSION['user_name'] ?? 'Quản trị viên') ?></strong>
-                            <p>Quản trị hệ thống</p>
+                            <p>Giáo vụ khoa</p>
                         </div>
 
                         <div class="user-icon">

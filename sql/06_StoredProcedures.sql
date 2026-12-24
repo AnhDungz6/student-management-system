@@ -29,34 +29,87 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_change_roster
+    @section INT, @student INT, @remove BIT=0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @capacity INT, @subject INT, @term VARCHAR(20), @actor NVARCHAR(100);
+    SELECT @actor=email FROM dbo.fn_session_user() WHERE role='admin';
+    IF USER_NAME()<>'dbo' AND @actor IS NULL THROW 50052,N'Cần phiên giáo vụ hợp lệ.',1;
+    BEGIN TRY
+        BEGIN TRAN;
+        SELECT @capacity=h.capacity,@subject=h.subject_id,@term=h.semester
+        FROM dbo.course_sections h WITH(UPDLOCK,HOLDLOCK)
+        JOIN dbo.semesters k WITH(HOLDLOCK) ON h.semester=k.semester_code
+        WHERE h.id=@section AND k.status='open';
+        IF @capacity IS NULL THROW 50051,N'Lớp học phần không tồn tại hoặc học kỳ đã khóa.',1;
+        IF @remove=1
+        BEGIN
+            IF EXISTS(SELECT 1 FROM dbo.grades WHERE student_id=@student AND subject_id=@subject AND semester=@term)
+                THROW 50061,N'Không thể rút sinh viên đã có điểm.',1;
+            DELETE dbo.enrollments WHERE section_id=@section AND student_id=@student;
+            IF @@ROWCOUNT=0 THROW 50062,N'Sinh viên không thuộc lớp học phần.',1;
+        END
+        ELSE
+        BEGIN
+            IF EXISTS(SELECT 1 FROM dbo.enrollments WHERE student_id=@student AND subject_id=@subject AND semester=@term)
+                THROW 50063,N'Sinh viên đã học môn này trong kỳ.',1;
+            IF (SELECT COUNT(*) FROM dbo.enrollments WHERE section_id=@section)>=@capacity
+                THROW 50064,N'Lớp học phần đã đủ sĩ số.',1;
+            INSERT dbo.enrollments(section_id,student_id,subject_id,semester) VALUES(@section,@student,@subject,@term);
+        END
+        INSERT dbo.audit_logs(table_name,action,record_id,new_value,changed_by)
+        VALUES ('enrollments',IIF(@remove=1,'WITHDRAW','ENROLL'),@section,CONCAT('student_id=',@student),COALESCE(@actor,ORIGINAL_LOGIN()));
+        COMMIT;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+GO
+
 -- [TV2 - Procedure 2] Phân công giảng viên dạy môn học cho lớp trong học kỳ
 CREATE OR ALTER PROCEDURE dbo.sp_assign_teacher_subject
     @p_teacher_id INT,
     @p_subject_id INT,
-    @p_class_id   INT,
+    @p_section_id   INT,
     @p_semester   VARCHAR(20) = '2025-1'
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
-        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+    SET XACT_ABORT ON;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        IF NOT EXISTS (SELECT 1 FROM dbo.semesters WITH(HOLDLOCK) WHERE semester_code=@p_semester AND status='open')
+            THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
 
-    IF EXISTS (
-        SELECT 1
-        FROM dbo.teaching_assignments
-        WHERE teacher_id = @p_teacher_id
-          AND subject_id = @p_subject_id
-          AND class_id   = @p_class_id
-          AND semester   = @p_semester
-    )
-    BEGIN
-        THROW 50010, N'Phân công giảng dạy này đã tồn tại trong học kỳ!', 1;
-    END
+        IF NOT EXISTS (SELECT 1 FROM dbo.course_sections WHERE id=@p_section_id AND semester=@p_semester AND subject_id=@p_subject_id)
+            THROW 50060,N'Sai lớp học phần, môn học hoặc học kỳ.',1;
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.teaching_assignments
+            WHERE teacher_id = @p_teacher_id
+              AND subject_id = @p_subject_id
+              AND section_id   = @p_section_id
+              AND semester   = @p_semester
+        )
+        BEGIN
+            THROW 50010, N'Phân công giảng dạy này đã tồn tại trong học kỳ!', 1;
+        END
 
-    INSERT INTO dbo.teaching_assignments (teacher_id, subject_id, class_id, semester)
-    VALUES (@p_teacher_id, @p_subject_id, @p_class_id, @p_semester);
+        INSERT INTO dbo.teaching_assignments (teacher_id, subject_id, section_id, semester)
+        VALUES (@p_teacher_id, @p_subject_id, @p_section_id, @p_semester);
+        COMMIT;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -67,12 +120,13 @@ CREATE OR ALTER PROCEDURE dbo.sp_upsert_grade
     @p_semester   VARCHAR(20)  = '2025-1',
     @p_score      DECIMAL(4,2),
     @p_actor_role VARCHAR(20),
-    @p_teacher_id INT          = NULL
+    @p_teacher_id INT          = NULL,
+    @p_section_id INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_class_id INT         = NULL;
+    DECLARE @v_section_id INT         = NULL;
     DECLARE @v_grade_id INT         = NULL;
     DECLARE @v_status   VARCHAR(20) = NULL;
 
@@ -82,50 +136,60 @@ BEGIN
         WHERE role=@p_actor_role AND (role='admin' OR (role='teacher' AND teacher_id=@p_teacher_id))
     )
         THROW 50052, N'Phiên đăng nhập không hợp lệ hoặc không khớp người nhập điểm.', 1;
-    IF NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=@p_semester AND status='open')
-        THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
+    SET XACT_ABORT ON;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        IF NOT EXISTS (SELECT 1 FROM dbo.semesters WITH(HOLDLOCK) WHERE semester_code=@p_semester AND status='open')
+            THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
 
-    IF @p_score < 0 OR @p_score > 10
-        THROW 50011, N'Điểm số phải nằm trong khoảng từ 0 đến 10!', 1;
+        IF @p_score < 0 OR @p_score > 10
+            THROW 50011, N'Điểm số phải nằm trong khoảng từ 0 đến 10!', 1;
 
-    SELECT TOP 1 @v_class_id = class_id
-    FROM dbo.students
-    WHERE id = @p_student_id;
+        SELECT @v_section_id=section_id FROM dbo.enrollments WITH(HOLDLOCK)
+        WHERE student_id=@p_student_id AND subject_id=@p_subject_id AND semester=@p_semester;
+        IF @v_section_id IS NULL OR (@p_section_id IS NOT NULL AND @p_section_id<>@v_section_id)
+            THROW 50012,N'Sinh viên không thuộc lớp học phần đã chọn.',1;
 
-    IF @p_actor_role = 'teacher'
-    BEGIN
-        IF @p_teacher_id IS NULL OR @v_class_id IS NULL
-           OR dbo.fn_check_teacher_permission(@p_teacher_id, @p_subject_id, @v_class_id, @p_semester) = 0
+        IF @p_actor_role = 'teacher'
         BEGIN
-            THROW 50012, N'Giảng viên không được phân công giảng dạy môn học cho lớp của sinh viên này trong học kỳ!', 1;
+            IF @p_teacher_id IS NULL OR @v_section_id IS NULL
+               OR dbo.fn_check_teacher_permission(@p_teacher_id, @p_subject_id, @v_section_id, @p_semester) = 0
+            BEGIN
+                THROW 50012, N'Giảng viên không được phân công giảng dạy môn học cho lớp của sinh viên này trong học kỳ!', 1;
+            END
         END
-    END
-    ELSE IF @p_actor_role <> 'admin'
-    BEGIN
-        THROW 50013, N'Tài khoản không có quyền nhập hoặc sửa điểm!', 1;
-    END
+        ELSE IF @p_actor_role <> 'admin'
+        BEGIN
+            THROW 50013, N'Tài khoản không có quyền nhập hoặc sửa điểm!', 1;
+        END
 
-    SELECT TOP 1 @v_grade_id = id, @v_status = status
-    FROM dbo.grades
-    WHERE student_id = @p_student_id
-      AND subject_id = @p_subject_id
-      AND semester   = @p_semester;
+        SELECT TOP 1 @v_grade_id = id, @v_status = status
+        FROM dbo.grades WITH(UPDLOCK,HOLDLOCK)
+        WHERE student_id = @p_student_id
+          AND subject_id = @p_subject_id
+          AND semester   = @p_semester;
 
-    IF @v_grade_id IS NOT NULL
-    BEGIN
-        IF @v_status = 'locked'
-            THROW 50014, N'Điểm môn học này đã bị khóa, không thể chỉnh sửa!', 1;
+        IF @v_grade_id IS NOT NULL
+        BEGIN
+            IF @v_status = 'locked'
+                THROW 50014, N'Điểm môn học này đã bị khóa, không thể chỉnh sửa!', 1;
 
-        UPDATE dbo.grades
-        SET score = @p_score, updated_at = SYSDATETIME()
-        WHERE id = @v_grade_id;
-    END
-    ELSE
-    BEGIN
-        INSERT INTO dbo.grades (student_id, subject_id, semester, score, status)
-        VALUES (@p_student_id, @p_subject_id, @p_semester, @p_score, 'open');
-    END
+            UPDATE dbo.grades
+            SET score = @p_score, updated_at = SYSDATETIME()
+            WHERE id = @v_grade_id;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO dbo.grades (student_id, subject_id, semester, score, status)
+            VALUES (@p_student_id, @p_subject_id, @p_semester, @p_score, 'open');
+        END
+        COMMIT;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
 END;
 GO
 
@@ -140,22 +204,20 @@ BEGIN
 
     SELECT
         c.id AS class_id,
-        c.class_code,
-        c.class_name,
+        c.section_code AS class_code,
+        c.subject_name AS class_name,
         c.current_students,
-        c.max_students,
+        c.capacity AS max_students,
         COUNT(g.id) AS total_grade_entries,
         CAST(ISNULL(ROUND(AVG(g.score), 2), 0.00) AS DECIMAL(4,2)) AS avg_score,
         ISNULL(SUM(CASE WHEN g.score >= 8.00 THEN 1 ELSE 0 END), 0) AS excellent_count,
         ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN 1 ELSE 0 END), 0) AS passed_count,
         ISNULL(SUM(CASE WHEN g.score < 4.00 THEN 1 ELSE 0 END), 0)  AS failed_count
-    FROM dbo.classes c
-    LEFT JOIN dbo.v_visible_students s ON s.class_id = c.id
-    LEFT JOIN dbo.v_visible_grades   g ON g.student_id = s.id
-        AND (@p_semester = '' OR g.semester = @p_semester)
-    WHERE (@p_class_id IS NULL OR @p_class_id = 0 OR c.id = @p_class_id)
-    GROUP BY c.id, c.class_code, c.class_name, c.current_students, c.max_students
-    ORDER BY c.class_code ASC;
+    FROM dbo.v_sections c
+    LEFT JOIN dbo.v_visible_grades g ON g.section_id=c.id
+    WHERE (@p_semester='' OR c.semester=@p_semester) AND (ISNULL(@p_class_id,0)=0 OR c.id=@p_class_id)
+    GROUP BY c.id,c.section_code,c.subject_name,c.current_students,c.capacity
+    ORDER BY c.section_code;
 END;
 GO
 

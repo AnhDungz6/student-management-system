@@ -26,7 +26,7 @@
             <div class="page-banner">
                 <div class="page-banner-title">
                     <h2><?= $isAdmin ? 'Danh mục Sinh viên' : 'Sinh viên các lớp phụ trách' ?></h2>
-                    <p><?= $isAdmin ? 'Quản lý hồ sơ, lớp học, tiếp nhận sinh viên mới và chuyển lớp đào tạo.' : 'Danh sách sinh viên thuộc các lớp bạn được phân công giảng dạy.' ?></p>
+                    <p><?= $isAdmin ? 'Quản lý hồ sơ, lớp hành chính, tiếp nhận sinh viên mới và chuyển lớp đào tạo.' : 'Danh sách sinh viên thuộc các lớp bạn được phân công giảng dạy.' ?></p>
                 </div>
 
                 <?php if ($isAdmin): ?>
@@ -69,7 +69,7 @@
                                    value="<?= htmlspecialchars($keyword ?? '') ?>" placeholder="Nhập mã SV, họ tên hoặc email...">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label small fw-semibold text-secondary mb-1">Lọc theo lớp</label>
+                            <label class="form-label small fw-semibold text-secondary mb-1"><?= $isAdmin ? 'Lớp hành chính' : 'Lớp học phần' ?></label>
                             <select name="class_id" class="form-select form-select-sm" style="border-radius:10px; height:38px;">
                                 <option value="0">-- Tất cả các lớp --</option>
                                 <?php foreach ($classes as $c): ?>
@@ -108,7 +108,7 @@
                                 <th>Họ và tên</th>
                                 <th>Email</th>
                                 <th>Số điện thoại</th>
-                                <th>Lớp</th>
+                                <th>Lớp hành chính</th>
                                 <th>Ngày sinh</th>
                                 <th>Giới tính</th>
                                 <?php if ($isAdmin): ?><th class="text-center">Thao tác</th><?php endif; ?>

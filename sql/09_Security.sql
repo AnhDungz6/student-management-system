@@ -104,7 +104,13 @@ DENY SELECT ON dbo.students TO role_teacher;
 GRANT SELECT ON dbo.classes              TO role_teacher;
 GRANT SELECT ON dbo.subjects             TO role_teacher;
 GRANT SELECT ON dbo.teachers             TO role_teacher;
-GRANT SELECT ON dbo.teaching_assignments TO role_teacher;
+DENY SELECT ON dbo.teaching_assignments TO role_teacher;
+GRANT SELECT ON dbo.v_section_assignments TO role_teacher;
+GRANT SELECT ON dbo.v_sections TO role_teacher,role_student;
+GRANT SELECT ON dbo.v_roster TO role_teacher;
+DENY SELECT, INSERT, UPDATE, DELETE ON dbo.enrollments TO role_teacher,role_student;
+DENY SELECT, INSERT, UPDATE, DELETE ON dbo.course_sections TO role_teacher,role_student;
+DENY INSERT, UPDATE, DELETE ON dbo.enrollments TO role_admin;
 DENY SELECT ON dbo.grades TO role_teacher;
 
 GRANT SELECT ON dbo.v_student_overview    TO role_teacher;

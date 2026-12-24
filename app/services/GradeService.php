@@ -50,13 +50,13 @@ class GradeService
         $params = [];
 
         if ($role === 'teacher') {
-            $sql           .= " INNER JOIN dbo.teaching_assignments ta
-                                ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
+            $sql           .= " INNER JOIN dbo.v_section_assignments ta
+                                ON ta.section_id = v.section_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester";
             $where[]        = "ta.teacher_id = :tid";
             $params[':tid'] = (int)$teacherId;
         }
         if (!empty($className)) {
-            $where[]               = "v.student_class = :class_name";
+            $where[]               = "v.section_code = :class_name";
             $params[':class_name'] = $className;
         }
         if (!empty($subjectId)) {
@@ -121,15 +121,15 @@ class GradeService
             }
             $stmt = $this->conn->prepare(
                 "SELECT DISTINCT c.class_code
-                 FROM dbo.classes c
-                 INNER JOIN dbo.teaching_assignments ta ON ta.class_id = c.id
+                 FROM dbo.v_sections c
+                 INNER JOIN dbo.v_section_assignments ta ON ta.section_id = c.id
                  WHERE ta.teacher_id = :tid
                  ORDER BY c.class_code ASC"
             );
             $stmt->execute([':tid' => (int)$teacherId]);
             return $stmt->fetchAll(PDO::FETCH_COLUMN);
         }
-        $stmt = $this->conn->query("SELECT class_code FROM dbo.classes ORDER BY class_code ASC");
+        $stmt = $this->conn->query("SELECT class_code FROM dbo.v_sections ORDER BY class_code ASC");
         return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
     }
 
@@ -166,8 +166,8 @@ class GradeService
         }
         $sql = "SELECT COUNT(*)
                 FROM dbo.v_grade_details v
-                INNER JOIN dbo.teaching_assignments ta
-                    ON ta.class_id = v.class_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester
+                INNER JOIN dbo.v_section_assignments ta
+                    ON ta.section_id = v.section_id AND ta.subject_id = v.subject_id AND ta.semester = v.semester
                 WHERE v.id = :gid AND ta.teacher_id = :tid";
         $stmt = $this->conn->prepare($sql);
         $stmt->execute([':gid' => (int)$gradeId, ':tid' => (int)$teacherId]);
@@ -219,13 +219,14 @@ class GradeService
     }
 
     // [TV3 - SP] Thêm / Cập nhật điểm qua sp_upsert_grade (bắt buộc cho teacher)
-    public function upsertGrade($studentId, $subjectId, $semester, $score, $actorRole, $teacherId = null)
+    public function upsertGrade($studentId, $subjectId, $semester, $score, $actorRole, $teacherId = null, $sectionId = null)
     {
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("EXEC dbo.sp_upsert_grade :sid, :subid, :sem, :score, :role, :tid");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_upsert_grade :sid, :subid, :sem, :score, :role, :tid, :section");
         $stmt->execute([
+            ':section' => $sectionId,
             ':sid'   => (int)$studentId,
             ':subid' => (int)$subjectId,
             ':sem'   => trim((string)$semester),
@@ -236,7 +237,7 @@ class GradeService
         $stmt->closeCursor();
     }
 
-    public function addGrade(Grade $grade)
+    public function addGrade(Grade $grade, $sectionId)
     {
         $this->upsertGrade(
             $grade->getStudentId(),
@@ -244,7 +245,7 @@ class GradeService
             $grade->getSemester(),
             $grade->getScore(),
             $_SESSION['user_role'] ?? 'admin',
-            $_SESSION['teacher_id'] ?? null
+            $_SESSION['teacher_id'] ?? null, $sectionId
         );
     }
 
@@ -278,16 +279,17 @@ class GradeService
     }
 
     // [TV3 - Transaction] Nhập điểm hàng loạt qua sp_tx_batch_import_grades
-    public function batchImportGrades($subjectId, $semester, $payload, $changedBy, $actorRole = 'admin', $teacherId = null)
+    public function batchImportGrades($subjectId, $semester, $payload, $changedBy, $actorRole = 'admin', $teacherId = null, $sectionId = null)
     {
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu.');
         }
-        $stmt = $this->conn->prepare("EXEC dbo.sp_tx_batch_import_grades :subid, :sem, :payload, :by, :role, :tid");
+        $stmt = $this->conn->prepare("EXEC dbo.sp_tx_batch_import_grades :subid, :sem, :payload, :by, :role, :tid, :section");
         $stmt->execute([
             ':subid'   => (int)$subjectId,
             ':sem'     => trim((string)$semester),
             ':payload' => trim($payload),
+            ':section' => $sectionId,
             ':by'      => $changedBy,
             ':role'    => $actorRole,
             ':tid'     => $teacherId ? (int)$teacherId : null,

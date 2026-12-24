@@ -1,7 +1,7 @@
 <?php
 $headerTitle = $headerTitle ?? 'StudyHub';
 $roleLabel   = match ($_SESSION['user_role'] ?? '') {
-    'admin'   => 'Quản trị hệ thống',
+    'admin'   => 'Giáo vụ khoa',
     'teacher' => 'Giảng viên',
     'student' => 'Sinh viên',
     default   => 'Người dùng',

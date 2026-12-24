@@ -50,25 +50,14 @@
                         </div>
 
                         <div class="form-group-custom">
-                            <label for="subject_code" class="form-label-custom">Mã môn học <span class="text-danger">*</span></label>
-                            <div class="input-wrapper">
-                                <span class="input-icon"><i class="bi bi-book"></i></span>
-                                <input type="text" class="form-input-custom" id="subject_code" name="subject_code"
-                                    value="<?= htmlspecialchars($subjectCode ?? ''); ?>"
-                                    placeholder="Nhập mã môn học đã tồn tại" required>
-                            </div>
-                        </div>
-
-                        <div class="form-group-custom">
-                            <label for="semester" class="form-label-custom">Học kỳ <span class="text-danger">*</span></label>
-                            <div class="input-wrapper">
-                                <span class="input-icon"><i class="bi bi-calendar3"></i></span>
-                                <select name="semester" class="form-input-custom" id="semester" required>
-                                <?php include APP_ROOT . '/app/views/grade/semester_options.php'; ?>
+                            <label for="section_id" class="form-label-custom">Lớp học phần</label>
+                            <select name="section_id" class="form-input-custom" id="section_id" required>
+                                <option value="">Chọn lớp học phần đang mở</option>
+                                <?php foreach ($sections as $h): if ($h['status'] !== 'open') continue; ?>
+                                <option value="<?= (int)$h['id'] ?>" <?= ($sectionId ?? 0)==$h['id']?'selected':'' ?>><?= htmlspecialchars($h['section_code'].' · '.$h['subject_name'].' · '.$h['semester']) ?></option>
+                                <?php endforeach ?>
                             </select>
-                            </div>
                         </div>
-
                         <div class="form-group-custom">
                             <label for="score" class="form-label-custom">Điểm <span class="text-danger">*</span></label>
                             <div class="input-wrapper">

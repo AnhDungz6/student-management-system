@@ -25,7 +25,7 @@
             <div class="page-banner">
                 <div class="page-banner-title">
                     <h2><?= $isAdmin ? 'Danh mục Môn học' : 'Môn học bạn giảng dạy' ?></h2>
-                    <p><?= $isAdmin ? 'Quản lý danh sách các môn học, số tín chỉ và chương trình đào tạo của nhà trường.' : 'Danh sách các môn học bạn được phân công phụ trách trong học kỳ.' ?></p>
+                    <p><?= $isAdmin ? 'Quản lý các môn học và số tín chỉ do khoa phụ trách.' : 'Danh sách các môn học bạn được phân công phụ trách trong học kỳ.' ?></p>
                 </div>
                 <?php if ($isAdmin): ?>
                     <a href="?controller=addSubject" class="btn-purple-solid text-decoration-none">

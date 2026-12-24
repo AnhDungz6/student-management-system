@@ -93,7 +93,7 @@
                                 ?>
                                     <tr>
                                         <td><span class="badge bg-light text-dark border"><?= htmlspecialchars($row['semester']) ?></span></td>
-                                        <td><span class="badge-code"><?= htmlspecialchars($row['subject_code']) ?></span></td>
+                                        <td><span class="badge-code"><?= htmlspecialchars($row['subject_code']) ?></span><br><span class="small text-secondary"><?= htmlspecialchars($row['section_code']) ?></span></td>
                                         <td class="fw-semibold"><?= htmlspecialchars($row['subject_name']) ?></td>
                                         <td class="text-center"><?= (int)$row['credits'] ?></td>
                                         <td class="text-center fw-bold" style="color: #6d28d9;"><?= htmlspecialchars((string)$row['score']) ?></td>

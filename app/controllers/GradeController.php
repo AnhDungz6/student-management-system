@@ -1,4 +1,5 @@
 <?php
+require_once APP_ROOT . '/app/services/SectionService.php';
 require_once APP_ROOT . '/app/services/GradeService.php';
 require_once APP_ROOT . '/app/services/SubjectService.php';
 require_once APP_ROOT . '/app/services/StudentService.php';
@@ -13,7 +14,7 @@ class GradeController
         $teacherId      = $_SESSION['teacher_id'] ?? null;
         $gradeService   = new GradeService();
         $subjectService = new SubjectService();
-        $studentService = new StudentService();
+
 
         $selectedClass    = trim($_GET['class'] ?? '');
         $selectedSubject  = (int)($_GET['subject_id'] ?? 0);
@@ -25,26 +26,17 @@ class GradeController
         $subjects     = $subjectService->getAllSubjects($role, $teacherId);
         $semesters    = $gradeService->getAvailableSemesters();
         $openSemesters = $gradeService->getAvailableSemesters(true);
-        $batchAssignments = null;
-        if ($role === 'teacher') {
-            $batchAssignments = [];
-            foreach ((new ReportService())->getTeachingAssignments($role, $teacherId) as $row) {
-                $batchAssignments[$row['semester']][$row['class_code']][] = (int)$row['subject_id'];
+        $sectionService = new SectionService();
+        $batchAssignments = [];
+        foreach ($sectionService->all() as $row) {
+            if ($row['status'] === 'open') {
+                $batchAssignments[$row['semester']][$row['section_code']][] = (int)$row['subject_id'];
             }
         }
         $gradeDetails = $gradeService->getGradeDetails($selectedClass, $selectedSubject, $role, $teacherId, $selectedSemester, $selectedStatus, $keyword);
-
-        // Danh sach sinh vien theo lop de phuc vu bang nhap diem hang loat
-        $studentRows = $studentService->searchStudents('', 0, $role, $teacherId);
         $studentsByClass = [];
-        foreach ($studentRows as $sv) {
-            $cls = $sv['class_code'] ?? '';
-            if ($cls !== '') {
-                $studentsByClass[$cls][] = [
-                    'code' => $sv['student_code'],
-                    'name' => $sv['full_name'],
-                ];
-            }
+        foreach ($sectionService->roster() as $sv) {
+            $studentsByClass[$sv['section_code']][] = ['code'=>$sv['student_code'], 'name'=>$sv['full_name']];
         }
 
         $flashSuccess = $_SESSION['flash_success'] ?? null;
@@ -60,6 +52,19 @@ class GradeController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $subjectId = (int)($_POST['subject_id'] ?? 0);
             $semester  = trim($_POST['semester'] ?? '');
+            $section = null;
+            foreach ((new SectionService())->all() as $row) {
+                if ($row['section_code'] === ($_POST['section_code'] ?? '') &&
+                    $row['semester'] === $semester && (int)$row['subject_id'] === $subjectId && $row['status'] === 'open') {
+                    $section = $row;
+                    break;
+                }
+            }
+            if (!$section) {
+                $_SESSION['flash_error'] = 'Hãy chọn lớp học phần được phép nhập điểm trong học kỳ đang mở.';
+                header('Location: ?controller=grade');
+                exit;
+            }
             $scores    = $_POST['scores'] ?? [];
 
             $pairs = [];
@@ -67,6 +72,11 @@ class GradeController
                 foreach ($scores as $code => $val) {
                     $val = trim((string)$val);
                     if ($val !== '') {
+                        if (!is_numeric($val) || (float)$val < 0 || (float)$val > 10 || strpbrk((string)$code, ':;') !== false) {
+                            $_SESSION['flash_error'] = 'Điểm hoặc mã sinh viên không hợp lệ. Chưa lưu bảng điểm.';
+                            header('Location: ?controller=grade');
+                            exit;
+                        }
                         $pairs[] = strtoupper(trim((string)$code)) . ':' . $val;
                     }
                 }
@@ -83,7 +93,7 @@ class GradeController
                         $payload,
                         $_SESSION['user_email'] ?? 'admin',
                         $_SESSION['user_role'] ?? 'admin',
-                        $_SESSION['teacher_id'] ?? null
+                        $_SESSION['teacher_id'] ?? null, (int)$section['id']
                     );
                     $_SESSION['flash_success'] = 'Đã lưu bảng điểm hàng loạt (' . count($pairs) . ' sinh viên) thành công!';
                 } catch (PDOException $e) {
@@ -129,8 +139,8 @@ class GradeController
     {
         $studentCode  = '';
         $subjectCode  = '';
-        $openSemesters = (new GradeService())->getAvailableSemesters(true);
-        $semester = $openSemesters[0] ?? '';
+        $sections = (new SectionService())->all();
+
         $scoreInput   = '';
         $errorMessage = null;
         include_once APP_ROOT . '/app/views/grade/add.php';
@@ -138,10 +148,12 @@ class GradeController
 
     public function store()
     {
-        $openSemesters = (new GradeService())->getAvailableSemesters(true);
+        $sections = (new SectionService())->all();
         $studentCode  = strtoupper(trim($_POST['student_code'] ?? ''));
-        $subjectCode  = strtoupper(trim($_POST['subject_code'] ?? ''));
-        $semester     = trim($_POST['semester'] ?? '');
+        $sectionId = (int)($_POST['section_id'] ?? 0);
+        $section = (new SectionService())->find($sectionId);
+        $subjectCode = $section['subject_code'] ?? '';
+        $semester = $section['semester'] ?? '';
         $scoreInput   = $_POST['score'] ?? null;
         $score        = is_numeric($scoreInput) ? (float)$scoreInput : -1;
         $gradeService = new GradeService();
@@ -151,7 +163,7 @@ class GradeController
         if ($student === null) {
             $errorMessage = 'Mã sinh viên không tồn tại. Vui lòng kiểm tra lại.';
         } elseif ($subject === null) {
-            $errorMessage = 'Mã môn học không tồn tại trong hệ thống. Vui lòng kiểm tra lại.';
+            $errorMessage = 'Lớp học phần không tồn tại hoặc ngoài phạm vi phân công. Vui lòng kiểm tra lại.';
         } elseif ($score < 0 || $score > 10) {
             $errorMessage = 'Vui lòng nhập điểm từ 0 đến 10.';
         } elseif ($gradeService->hasGradeForSubject($student['id'], $subject['id'], $semester)) {
@@ -161,7 +173,7 @@ class GradeController
         } else {
             try {
                 $grade = new Grade(null, $student['id'], $subject['id'], $score, null, null, null, null, null, $semester);
-                $gradeService->addGrade($grade);
+                $gradeService->addGrade($grade, $sectionId);
                 $_SESSION['flash_success'] = 'Thêm điểm thành công!';
                 header('Location: ?controller=grade&action=index');
                 exit;
