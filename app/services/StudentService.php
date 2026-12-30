@@ -28,9 +28,10 @@ class StudentService
             $row['full_name'],
             $row['email'],
             $row['phone'],
-            $row['class_code'] ?? $row['class_name'] ?? '',
+            $row['class_id'],
             $row['date_of_birth'],
-            $row['gender']
+            $row['gender'],
+            $row['class_code'] ?? null
         );
     }
 
@@ -110,17 +111,6 @@ class StudentService
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
-    private function resolveClassId($className)
-    {
-        if ($this->conn == null || empty($className)) {
-            return null;
-        }
-        $stmt = $this->conn->prepare("SELECT TOP 1 id FROM dbo.classes WHERE class_code = :code OR class_name = :name");
-        $stmt->execute([':code' => trim($className), ':name' => trim($className)]);
-        $id = $stmt->fetchColumn();
-        return $id ? (int)$id : null;
-    }
-
     public function studentCodeExists($studentCode, $excludeId = null)
     {
         if ($this->conn == null) {
@@ -145,9 +135,8 @@ class StudentService
             return false;
         }
 
-        $classId = $this->resolveClassId($student->getClassName());
-        $sql     = "INSERT INTO dbo.students (student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
-                    VALUES (:student_code, :full_name, :email, :phone, :class_id, :class_name, :date_of_birth, :gender)";
+        $sql     = "INSERT INTO dbo.students (student_code, full_name, email, phone, class_id, date_of_birth, gender)
+                    VALUES (:student_code, :full_name, :email, :phone, :class_id, :date_of_birth, :gender)";
         $stmt    = $this->conn->prepare($sql);
 
         return $stmt->execute([
@@ -155,8 +144,7 @@ class StudentService
             ':full_name'     => trim($student->getFullName()),
             ':email'         => $this->nullIfEmpty($student->getEmail()),
             ':phone'         => $this->nullIfEmpty($student->getPhone()),
-            ':class_id'      => $classId,
-            ':class_name'    => $this->nullIfEmpty($student->getClassName()),
+            ':class_id'      => $student->getClassId(),
             ':date_of_birth' => $this->nullIfEmpty($student->getDateOfBirth()),
             ':gender'        => $this->nullIfEmpty($student->getGender()),
         ]);
@@ -205,7 +193,8 @@ class StudentService
             return null;
         }
 
-        $stmt = $this->conn->prepare("SELECT * FROM dbo.students WHERE id = :id");
+        $stmt = $this->conn->prepare("SELECT s.*, c.class_code FROM dbo.students s
+            LEFT JOIN dbo.classes c ON c.id = s.class_id WHERE s.id = :id");
         $stmt->execute([':id' => (int)$id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -218,10 +207,9 @@ class StudentService
             return false;
         }
 
-        $classId = $this->resolveClassId($student->getClassName());
         $sql     = "UPDATE dbo.students
                     SET student_code = :student_code, full_name = :full_name, email = :email, phone = :phone,
-                        class_id = :class_id, class_name = :class_name, date_of_birth = :date_of_birth, gender = :gender
+                        class_id = :class_id, date_of_birth = :date_of_birth, gender = :gender
                     WHERE id = :id";
         $stmt    = $this->conn->prepare($sql);
 
@@ -231,8 +219,7 @@ class StudentService
             ':full_name'     => trim($student->getFullName()),
             ':email'         => $this->nullIfEmpty($student->getEmail()),
             ':phone'         => $this->nullIfEmpty($student->getPhone()),
-            ':class_id'      => $classId,
-            ':class_name'    => $this->nullIfEmpty($student->getClassName()),
+            ':class_id'      => $student->getClassId(),
             ':date_of_birth' => $this->nullIfEmpty($student->getDateOfBirth()),
             ':gender'        => $this->nullIfEmpty($student->getGender()),
         ]);

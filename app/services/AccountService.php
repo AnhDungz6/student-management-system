@@ -122,13 +122,14 @@ class AccountService
                 ]);
 
                 $stmtLog = $this->conn->prepare(
-                    "INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
-                     VALUES ('teachers', 'CREATE_TEACHER_ACCOUNT', :rid, NULL, :val, :by)"
+                    "INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
+                     SELECT 'teachers', 'CREATE_TEACHER_ACCOUNT', :rid, NULL, :val, user_id, email
+                     FROM dbo.fn_session_user() WHERE role='admin';
+                     IF @@ROWCOUNT<>1 THROW 50052, N'Cần phiên giáo vụ hợp lệ.', 1;"
                 );
                 $stmtLog->execute([
                     ':rid' => $userId,
                     ':val' => "teacher_code={$teacherCode}, email={$email}",
-                    ':by'  => $changedBy,
                 ]);
 
                 $this->conn->commit();

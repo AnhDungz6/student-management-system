@@ -15,8 +15,8 @@ SELECT
     s.email,
     s.phone,
     s.class_id,
-    COALESCE(c.class_code, s.class_name) AS class_code,
-    COALESCE(c.class_name, s.class_name) AS class_full_name,
+    c.class_code,
+    c.class_name AS class_full_name,
     s.date_of_birth,
     s.gender,
     COUNT(g.id) AS total_subjects,
@@ -28,7 +28,7 @@ LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
 GROUP BY
     s.id, s.user_id, s.student_code, s.full_name, s.email, s.phone,
-    s.class_id, c.class_code, c.class_name, s.class_name, s.date_of_birth, s.gender;
+    s.class_id, c.class_code, c.class_name, s.date_of_birth, s.gender;
 GO
 
 -- [TV2 - View 2] Thống kê môn học (số SV học, điểm TB, min/max, tỷ lệ qua môn)
@@ -82,7 +82,7 @@ SELECT
     s.student_code,
     s.full_name,
     s.class_id,
-    COALESCE(c.class_code, s.class_name) AS class_code,
+    c.class_code,
     COUNT(g.id) AS graded_subjects,
     ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN sub.credits ELSE 0 END), 0) AS earned_credits,
     dbo.fn_calc_student_gpa(s.id) AS gpa,
@@ -98,7 +98,7 @@ FROM dbo.v_visible_students s
 LEFT JOIN dbo.classes  c   ON c.id   = s.class_id
 LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
-GROUP BY s.id, s.student_code, s.full_name, s.class_id, c.class_code, s.class_name;
+GROUP BY s.id, s.student_code, s.full_name, s.class_id, c.class_code;
 GO
 
 -- [TV5 - View 5] Nhật ký kiểm toán hệ thống (Audit Logs)
@@ -110,10 +110,30 @@ SELECT
     a.record_id,
     a.old_value,
     a.new_value,
-    a.changed_by,
+    a.user_id, a.changed_by,
     COALESCE(u.fullname, a.changed_by) AS actor_name,
-    COALESCE(u.role, 'system') AS actor_role,
+    COALESCE(u.role, CASE WHEN a.changed_by IN (N'system',N'studyhub-seed') THEN 'system' ELSE 'unlinked' END) AS actor_role,
     a.changed_at
 FROM dbo.audit_logs a
-LEFT JOIN dbo.users u ON u.email = a.changed_by;
+LEFT JOIN dbo.users u ON u.id = a.user_id;
+GO
+
+-- Danh mục đăng ký chỉ trả thông tin công khai và trạng thái của chính sinh viên.
+CREATE OR ALTER VIEW dbo.v_registration AS
+SELECT h.id,h.section_code,m.name AS subject_name,m.code AS subject_code,m.credits,
+       k.semester_code AS semester,h.capacity,
+       (SELECT COUNT(*) FROM dbo.enrollments e WHERE e.section_id=h.id) AS occupied,
+       (SELECT STRING_AGG(t.full_name,N', ') FROM dbo.teaching_assignments ta
+          JOIN dbo.teachers t ON t.id=ta.teacher_id WHERE ta.section_id=h.id) AS instructors,
+       CASE WHEN g.id IS NOT NULL THEN 'graded' WHEN mine.id IS NOT NULL THEN 'joined'
+            WHEN EXISTS(SELECT 1 FROM dbo.enrollments e JOIN dbo.course_sections x ON x.id=e.section_id
+                        WHERE e.student_id=s.id AND x.subject_id=h.subject_id AND x.semester_id=k.id)
+            THEN 'duplicate' ELSE 'available' END AS state
+FROM dbo.fn_session_user() a JOIN dbo.students s ON s.user_id=a.user_id
+CROSS JOIN dbo.course_sections h
+JOIN dbo.semesters k ON k.id=h.semester_id
+JOIN dbo.subjects m ON m.id=h.subject_id
+LEFT JOIN dbo.enrollments mine ON mine.section_id=h.id AND mine.student_id=s.id
+LEFT JOIN dbo.grades g ON g.enrollment_id=mine.id
+WHERE a.role='student' AND k.status='open' AND k.registration_open=1;
 GO

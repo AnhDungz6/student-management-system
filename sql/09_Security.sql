@@ -166,5 +166,10 @@ GRANT SELECT ON dbo.fn_session_user TO role_teacher, role_student;
 GRANT SELECT ON dbo.v_visible_students TO role_teacher;
 GRANT SELECT ON dbo.v_visible_grades TO role_teacher;
 GRANT SELECT ON dbo.semesters TO role_teacher;
-DENY UPDATE, DELETE ON dbo.semesters TO role_admin;
+DENY INSERT, UPDATE, DELETE ON dbo.semesters TO role_admin;
+DENY INSERT, UPDATE, DELETE ON dbo.academic_years TO role_admin;
+GO
+
+GRANT SELECT ON dbo.v_registration TO role_student;
+GRANT EXECUTE ON dbo.sp_change_roster TO role_student;
 GO

@@ -126,7 +126,7 @@
                                         <td class="fw-semibold"><?= htmlspecialchars($student->getFullName()) ?></td>
                                         <td><?= htmlspecialchars($student->getEmail() ?? '—') ?></td>
                                         <td><?= htmlspecialchars($student->getPhone() ?? '—') ?></td>
-                                        <td><span class="badge bg-primary-subtle text-primary"><?= htmlspecialchars($student->getClassName() ?? '—') ?></span></td>
+                                        <td><span class="badge bg-primary-subtle text-primary"><?= htmlspecialchars($student->getClassCode() ?? '—') ?></span></td>
                                         <td><?= htmlspecialchars($dobFmt) ?></td>
                                         <td><?= htmlspecialchars($student->getGender() ?? '—') ?></td>
                                         <?php if ($isAdmin): ?>
@@ -169,7 +169,7 @@
                         <label class="form-label small fw-semibold">Chọn sinh viên</label>
                         <select name="student_id" class="form-select" style="border-radius:10px;" required>
                             <?php foreach ($students as $sv): ?>
-                                <option value="<?= (int)$sv->getId() ?>"><?= htmlspecialchars($sv->getStudentCode() . ' — ' . $sv->getFullName()) ?> (Hiện tại: <?= htmlspecialchars($sv->getClassName() ?? 'Chưa xếp') ?>)</option>
+                                <option value="<?= (int)$sv->getId() ?>"><?= htmlspecialchars($sv->getStudentCode() . ' — ' . $sv->getFullName()) ?> (Hiện tại: <?= htmlspecialchars($sv->getClassCode() ?? 'Chưa xếp') ?>)</option>
                             <?php endforeach; ?>
                         </select>
                     </div>

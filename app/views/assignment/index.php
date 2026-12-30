@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lớp học phần - StudyHub</title>
+    <title><?= $register ? 'Đăng ký học phần' : 'Lớp học phần' ?> - StudyHub</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="asset/css/style.css">
@@ -13,10 +13,10 @@
 
 <body>
 <div class="dashboard">
-    <?php $activeMenu = 'assignment'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
+    <?php $activeMenu = $register ? 'registration' : 'assignment'; include APP_ROOT . '/app/views/layouts/sidebar.php'; ?>
 
     <div class="main-area">
-        <?php $headerTitle = 'Lớp học phần'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
+        <?php $headerTitle = $register ? 'Đăng ký học phần' : 'Lớp học phần'; include APP_ROOT . '/app/views/layouts/header.php'; ?>
 
         <main class="content">
 <?php
@@ -28,19 +28,37 @@ $gradeLink = static fn($s) => '?controller=grade&amp;'.http_build_query([
 ?>
 <div class="page-banner">
   <div class="page-banner-title">
-    <h2><?= $current ? $esc($current['section_code'].' · '.$current['subject_name']) : 'Lớp học phần' ?></h2>
+    <h2><?= $current ? $esc($current['section_code'].' · '.$current['subject_name']) : $esc($headerTitle) ?></h2>
     <p>Khoa Công nghệ thông tin · <?= $current ? 'Học kỳ '.$esc($current['semester']).' · '.$current['current_students'].'/'.$current['capacity'].' sinh viên' :
         match ($role) {
             'admin'=>'Mở lớp, phân công giảng dạy và xếp sinh viên từ các lớp hành chính.',
             'teacher'=>'Các lớp bạn được phân công giảng dạy.',
-            default=>'Danh sách các lớp bạn tham gia theo học kỳ.'
+            default=>$register ? 'Chọn một lớp cho mỗi môn trong kỳ. Chỉ hủy được khi chưa có điểm.' : 'Danh sách các lớp bạn tham gia theo học kỳ.'
         } ?></p>
   </div>
   <?php if ($current): ?><a class="btn btn-outline-secondary" href="?controller=assignment">Tất cả lớp học phần</a><?php endif ?>
 </div>
 <?php if ($flashError): ?><div class="alert alert-danger"><?= $esc($flashError) ?></div><?php endif ?>
 <?php if ($flashSuccess): ?><div class="alert alert-success"><?= $esc($flashSuccess) ?></div><?php endif ?>
-<?php if (!$current): ?>
+<?php if ($register): ?>
+  <?php include __DIR__.'/registration.php'; ?>
+<?php elseif (!$current): ?>
+  <?php if ($admin && $windows): ?>
+    <section class="bg-white border rounded-4 p-3 mb-3">
+      <h5>Đợt đăng ký</h5>
+      <?php foreach ($windows as $w): $open=(bool)$w['registration_open']; ?>
+        <form method="post" action="?controller=assignment&amp;action=window" class="d-flex gap-3 align-items-center flex-wrap py-2">
+          <?= $fields ?>
+          <input type="hidden" name="term" value="<?= (int)$w['id'] ?>">
+          <strong><?= $esc($w['semester_code']) ?></strong>
+          <span class="<?= $open?'text-success':'text-muted' ?>"><?= $open?'Đang nhận đăng ký':'Đã đóng đăng ký' ?></span>
+          <button name="enabled" value="<?= $open?0:1 ?>" class="btn btn-sm ms-auto <?= $open?'btn-outline-danger':'btn-outline-primary' ?>"><?= $open?'Đóng đăng ký':'Mở đăng ký' ?></button>
+        </form>
+      <?php endforeach ?>
+    </section>
+  <?php elseif ($role==='student'): ?>
+    <a class="btn-purple-solid d-inline-block mb-3" href="?controller=assignment&amp;action=registration">Đăng ký hoặc hủy học phần</a>
+  <?php endif ?>
   <?php if ($admin): ?>
     <details class="bg-white border rounded-4 p-3 mb-3">
       <summary class="fw-semibold">Mở lớp học phần</summary>

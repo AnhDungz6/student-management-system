@@ -1,7 +1,5 @@
-﻿-- ============================================================================
--- STUDYHUB_HQTCSDL - TONG HOP CSDL SQL SERVER 2022 (T-SQL)
--- Tu dong ghep tu sql/01_CreateDatabase.sql -> sql/09_Security.sql (gom 03b_Sections.sql)
--- ============================================================================
+-- StudyHub - SQL Server 2022. Cài mới bằng setup.bat, nâng cấp bằng scripts/upgrade_database.ps1.
+-- Tổng hợp sql/01 đến sql/09, gồm 03b_Sections.sql. Không chứa mật khẩu cục bộ.
 
 -- ============================================================================
 -- 01_CreateDatabase.sql
@@ -25,11 +23,10 @@ GO
 
 USE StudyHub_HQTCSDL;
 GO
-GO
 
 -- ============================================================================
 -- 02_CreateTables.sql
--- Thiết kế 10 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
+-- Thiết kế 13 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -103,7 +100,6 @@ BEGIN
         email         NVARCHAR(100)     NULL,
         phone         VARCHAR(20)       NULL,
         class_id      INT               NULL,
-        class_name    NVARCHAR(50)      NULL,
         date_of_birth DATE              NULL,
         gender        NVARCHAR(10)      NULL,
         CONSTRAINT fk_students_users
@@ -111,6 +107,22 @@ BEGIN
         CONSTRAINT fk_students_classes
             FOREIGN KEY (class_id) REFERENCES dbo.classes(id) ON DELETE SET NULL
     );
+END
+GO
+
+-- Cột cũ có thể chứa mã hoặc tên lớp nhập tay. Dừng nếu chưa đối chiếu được với lớp thật.
+IF COL_LENGTH(N'dbo.students', N'class_name') IS NOT NULL
+BEGIN
+    EXEC sys.sp_executesql N'
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.students s WITH (TABLOCKX, HOLDLOCK)
+            LEFT JOIN dbo.classes c WITH (HOLDLOCK) ON c.id = s.class_id
+            WHERE LEN(LTRIM(RTRIM(s.class_name))) > 0
+              AND (c.id IS NULL OR LTRIM(RTRIM(s.class_name)) NOT IN (c.class_code, c.class_name))
+        )
+            THROW 51009, N''Hãy đối chiếu class_id với dữ liệu lớp cũ trong students trước khi nâng cấp.'', 1;
+        ALTER TABLE dbo.students DROP COLUMN class_name;';
 END
 GO
 
@@ -133,47 +145,80 @@ BEGIN
 END
 GO
 
--- 6. Bảng teaching_assignments
-IF OBJECT_ID(N'dbo.teaching_assignments', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.teaching_assignments (
-        id         INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        teacher_id INT               NOT NULL,
-        subject_id INT               NOT NULL,
-        class_id   INT               NOT NULL,
-        semester   VARCHAR(20)       NOT NULL CONSTRAINT df_ta_semester DEFAULT '2025-1',
-        CONSTRAINT uq_teaching_assignment UNIQUE (teacher_id, subject_id, class_id, semester),
-        CONSTRAINT fk_ta_teacher FOREIGN KEY (teacher_id) REFERENCES dbo.teachers(id) ON DELETE CASCADE,
-        CONSTRAINT fk_ta_subject FOREIGN KEY (subject_id) REFERENCES dbo.subjects(id) ON DELETE CASCADE,
-        CONSTRAINT fk_ta_class   FOREIGN KEY (class_id)   REFERENCES dbo.classes(id)  ON DELETE CASCADE
+-- Khóa năm học là năm bắt đầu. Mã hiển thị không thể lệch khỏi năm và kỳ.
+IF OBJECT_ID('dbo.academic_years','U') IS NULL
+    CREATE TABLE dbo.academic_years (
+        id INT PRIMARY KEY CHECK(id BETWEEN 1000 AND 9998),
+        year_code AS CONVERT(VARCHAR(9),CONCAT(id,'-',id+1)) PERSISTED UNIQUE,
+        start_date DATE NULL,
+        end_date DATE NULL,
+        CHECK(end_date >= start_date)
     );
-END
+GO
+IF OBJECT_ID(N'dbo.semesters', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.semesters (
+        id INT IDENTITY PRIMARY KEY,
+        academic_year_id INT NOT NULL REFERENCES dbo.academic_years(id),
+        term_no TINYINT NOT NULL CHECK(term_no BETWEEN 1 AND 3),
+        CONSTRAINT uq_year_term UNIQUE(academic_year_id,term_no),
+        semester_code AS CONVERT(VARCHAR(20), CONCAT(academic_year_id,'-',term_no)) PERSISTED UNIQUE,
+        semester_name NVARCHAR(100) NOT NULL,
+        start_date DATE NULL,
+        end_date DATE NULL,
+        status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open','locked')),
+        locked_at DATETIME2 NULL,
+        locked_by NVARCHAR(100) NULL,
+        CHECK (end_date >= start_date)
+    );
+END;
 GO
 
--- 7. Bảng grades
-IF OBJECT_ID(N'dbo.grades', N'U') IS NULL
+-- Mở kỳ để quản lý điểm không đồng nghĩa với cho phép tự đăng ký.
+IF COL_LENGTH('dbo.semesters','registration_open') IS NULL
+    ALTER TABLE dbo.semesters ADD registration_open BIT NOT NULL CONSTRAINT df_registration_open DEFAULT 0 WITH VALUES;
+GO
+IF OBJECT_ID('dbo.ck_registration_open','C') IS NULL
+    ALTER TABLE dbo.semesters ADD CONSTRAINT ck_registration_open CHECK(status='open' OR registration_open=0);
+GO
+
+-- Các bản cũ chuyển đổi tại 03b, sau khi đã kiểm tra dữ liệu.
+IF OBJECT_ID('dbo.teaching_assignments','U') IS NULL AND OBJECT_ID('dbo.course_sections','U') IS NULL
 BEGIN
+    CREATE TABLE dbo.course_sections (
+        id INT IDENTITY PRIMARY KEY,
+        section_code VARCHAR(60) NOT NULL UNIQUE,
+        subject_id INT NOT NULL REFERENCES dbo.subjects(id),
+        semester_id INT NOT NULL REFERENCES dbo.semesters(id),
+        capacity INT NOT NULL CHECK(capacity>0)
+    );
+    CREATE INDEX ix_section_term ON dbo.course_sections(semester_id,subject_id);
+    CREATE TABLE dbo.teaching_assignments (
+        id INT IDENTITY PRIMARY KEY,
+        teacher_id INT NOT NULL REFERENCES dbo.teachers(id) ON DELETE CASCADE,
+        section_id INT NOT NULL REFERENCES dbo.course_sections(id),
+        CONSTRAINT uq_section_teacher UNIQUE(section_id,teacher_id)
+    );
+    CREATE TABLE dbo.enrollments (
+        id INT IDENTITY PRIMARY KEY,
+        section_id INT NOT NULL REFERENCES dbo.course_sections(id),
+        student_id INT NOT NULL REFERENCES dbo.students(id),
+        CONSTRAINT uq_section_student UNIQUE(section_id,student_id)
+    );
+    CREATE INDEX ix_enrollment_student ON dbo.enrollments(student_id,section_id);
     CREATE TABLE dbo.grades (
         id         INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        student_id INT               NOT NULL,
-        subject_id INT               NOT NULL,
-        semester   VARCHAR(20)       NOT NULL CONSTRAINT df_grades_semester DEFAULT '2025-1',
+        enrollment_id INT NOT NULL CONSTRAINT uq_grade_enrollment UNIQUE,
         score      DECIMAL(4,2)      NOT NULL CONSTRAINT chk_grades_score CHECK (score >= 0 AND score <= 10),
         status     VARCHAR(20)       NOT NULL CONSTRAINT df_grades_status DEFAULT 'open'
                    CONSTRAINT chk_grades_status CHECK (status IN ('open', 'locked')),
         updated_at DATETIME2(0)      NOT NULL CONSTRAINT df_grades_updated_at DEFAULT SYSDATETIME(),
-        CONSTRAINT uq_grades_student_subject_sem UNIQUE (student_id, subject_id, semester),
-        CONSTRAINT fk_grades_students FOREIGN KEY (student_id) REFERENCES dbo.students(id) ON DELETE CASCADE,
-        CONSTRAINT fk_grades_subjects FOREIGN KEY (subject_id) REFERENCES dbo.subjects(id) ON DELETE CASCADE
+        CONSTRAINT fk_grades_enrollment FOREIGN KEY(enrollment_id) REFERENCES dbo.enrollments(id)
     );
 END
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_grades_semester_status' AND object_id = OBJECT_ID(N'dbo.grades'))
-    CREATE INDEX idx_grades_semester_status ON dbo.grades(semester, status);
-GO
-
--- 8. Bảng audit_logs
+-- Bảng audit_logs
 IF OBJECT_ID(N'dbo.audit_logs', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.audit_logs (
@@ -183,48 +228,31 @@ BEGIN
         record_id  INT               NULL,
         old_value  NVARCHAR(MAX)     NULL,
         new_value  NVARCHAR(MAX)     NULL,
+        user_id    INT NULL CONSTRAINT fk_audit_logs_user REFERENCES dbo.users(id) ON DELETE SET NULL,
         changed_by NVARCHAR(100)     NOT NULL CONSTRAINT df_audit_changed_by DEFAULT N'system',
         changed_at DATETIME2(0)      NOT NULL CONSTRAINT df_audit_changed_at DEFAULT SYSDATETIME()
     );
 END
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_audit_logs_table_time' AND object_id = OBJECT_ID(N'dbo.audit_logs'))
-    CREATE INDEX idx_audit_logs_table_time ON dbo.audit_logs(table_name, changed_at DESC);
-GO
-
--- Danh mục học kỳ. Khi nâng cấp, suy ra trạng thái từ các điểm hiện có.
-IF OBJECT_ID(N'dbo.semesters', N'U') IS NULL
+-- Chỉ đối chiếu email một lần khi thêm cột. Không gắn lại nhật ký sau khi xóa tài khoản.
+IF COL_LENGTH(N'dbo.audit_logs', N'user_id') IS NULL
 BEGIN
-    CREATE TABLE dbo.semesters (
-        id INT IDENTITY PRIMARY KEY,
-        semester_code VARCHAR(20) NOT NULL UNIQUE,
-        semester_name NVARCHAR(100) NOT NULL,
-        start_date DATE NULL,
-        end_date DATE NULL,
-        status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open','locked')),
-        locked_at DATETIME2 NULL,
-        locked_by NVARCHAR(100) NULL,
-        CHECK (end_date >= start_date),
-        CHECK (LEN(TRIM(semester_code)) > 0)
-    );
+    ALTER TABLE dbo.audit_logs ADD user_id INT NULL;
+    EXEC sys.sp_executesql N'
+        UPDATE a SET user_id=u.id
+        FROM dbo.audit_logs a JOIN dbo.users u ON u.email=a.changed_by
+        WHERE u.created_at<=a.changed_at AND a.changed_by NOT IN (N''system'',N''studyhub-seed'');';
 END;
 GO
-;WITH codes AS (
-    SELECT semester FROM dbo.grades UNION SELECT semester FROM dbo.teaching_assignments
-    UNION SELECT '2024-1' UNION SELECT '2024-2' UNION SELECT '2025-1'
-)
-INSERT dbo.semesters(semester_code, semester_name, status)
-SELECT c.semester, CONCAT(N'Học kỳ ', c.semester),
-       CASE WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester AND status='open') THEN 'open'
-            WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester) OR c.semester IN ('2024-1','2024-2')
-            THEN 'locked' ELSE 'open' END
-FROM codes c WHERE NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=c.semester);
+IF OBJECT_ID(N'dbo.fk_audit_logs_user', N'F') IS NULL
+    ALTER TABLE dbo.audit_logs WITH CHECK ADD CONSTRAINT fk_audit_logs_user
+        FOREIGN KEY(user_id) REFERENCES dbo.users(id) ON DELETE SET NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'ix_audit_logs_user' AND object_id=OBJECT_ID(N'dbo.audit_logs'))
+    CREATE INDEX ix_audit_logs_user ON dbo.audit_logs(user_id,changed_at DESC);
 GO
-IF OBJECT_ID(N'dbo.fk_grades_semester', N'F') IS NULL
-    ALTER TABLE dbo.grades ADD CONSTRAINT fk_grades_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
-IF OBJECT_ID(N'dbo.fk_ta_semester', N'F') IS NULL
-    ALTER TABLE dbo.teaching_assignments ADD CONSTRAINT fk_ta_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_audit_logs_table_time' AND object_id = OBJECT_ID(N'dbo.audit_logs'))
+    CREATE INDEX idx_audit_logs_table_time ON dbo.audit_logs(table_name, changed_at DESC);
 GO
 
 -- Chỉ lưu giá trị băm của mã phiên ngẫu nhiên do ứng dụng cấp sau đăng nhập.
@@ -237,7 +265,6 @@ BEGIN
     );
     CREATE INDEX ix_app_sessions_expiry ON dbo.app_sessions(expires_at);
 END;
-GO
 GO
 
 -- ============================================================================
@@ -341,44 +368,44 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.students)
 BEGIN
     SET IDENTITY_INSERT dbo.students ON;
-    INSERT INTO dbo.students (id, user_id, student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender) VALUES
+    INSERT INTO dbo.students (id, user_id, student_code, full_name, email, phone, class_id, date_of_birth, gender) VALUES
     -- 5 sinh viên gốc (giữ nguyên ID 1..5 và lớp học)
-    (1,  4,    'SV001', N'Nguyễn Văn An',         N'an@studyhub.edu.vn',     '0901234567', 1, N'CNTT01', '2004-03-15', N'Nam'),
-    (2,  5,    'SV002', N'Trần Thị Bình',         N'binh@studyhub.edu.vn',   '0912345678', 1, N'CNTT01', '2004-07-22', N'Nữ'),
-    (3,  6,    'SV003', N'Lê Minh Cường',         N'cuong@studyhub.edu.vn',  '0923456789', 2, N'CNTT02', '2003-11-05', N'Nam'),
-    (4,  11,   'SV004', N'Phạm Gia Huy',          N'huy@studyhub.edu.vn',    '0934567890', 2, N'CNTT02', '2004-01-18', N'Nam'),
-    (5,  12,   'SV005', N'Đỗ Thu Trang',          N'trang@studyhub.edu.vn',  '0945678901', 3, N'HTTT01', '2004-09-10', N'Nữ'),
+    (1,  4,    'SV001', N'Nguyễn Văn An',         N'an@studyhub.edu.vn',     '0901234567', 1, '2004-03-15', N'Nam'),
+    (2,  5,    'SV002', N'Trần Thị Bình',         N'binh@studyhub.edu.vn',   '0912345678', 1, '2004-07-22', N'Nữ'),
+    (3,  6,    'SV003', N'Lê Minh Cường',         N'cuong@studyhub.edu.vn',  '0923456789', 2, '2003-11-05', N'Nam'),
+    (4,  11,   'SV004', N'Phạm Gia Huy',          N'huy@studyhub.edu.vn',    '0934567890', 2, '2004-01-18', N'Nam'),
+    (5,  12,   'SV005', N'Đỗ Thu Trang',          N'trang@studyhub.edu.vn',  '0945678901', 3, '2004-09-10', N'Nữ'),
     -- Lớp CNTT01 (thêm 4 SV -> tổng 6 SV)
-    (6,  13,   'SV006', N'Hoàng Hải Nam',         N'nam@studyhub.edu.vn',    '0956789012', 1, N'CNTT01', '2004-05-11', N'Nam'),
-    (7,  14,   'SV007', N'Vũ Khánh Linh',         N'linh@studyhub.edu.vn',   '0967890123', 1, N'CNTT01', '2004-08-29', N'Nữ'),
-    (8,  15,   'SV008', N'Đặng Quốc Khánh',       N'khanh@studyhub.edu.vn',  '0978901234', 1, N'CNTT01', '2003-12-03', N'Nam'),
-    (9,  16,   'SV009', N'Bùi Bảo Ngọc',          N'ngoc@studyhub.edu.vn',   '0989012345', 1, N'CNTT01', '2004-02-14', N'Nữ'),
+    (6,  13,   'SV006', N'Hoàng Hải Nam',         N'nam@studyhub.edu.vn',    '0956789012', 1, '2004-05-11', N'Nam'),
+    (7,  14,   'SV007', N'Vũ Khánh Linh',         N'linh@studyhub.edu.vn',   '0967890123', 1, '2004-08-29', N'Nữ'),
+    (8,  15,   'SV008', N'Đặng Quốc Khánh',       N'khanh@studyhub.edu.vn',  '0978901234', 1, '2003-12-03', N'Nam'),
+    (9,  16,   'SV009', N'Bùi Bảo Ngọc',          N'ngoc@studyhub.edu.vn',   '0989012345', 1, '2004-02-14', N'Nữ'),
     -- Lớp CNTT02 (thêm 3 SV -> tổng 5 SV)
-    (10, 17,   'SV010', N'Nguyễn Minh Đức',       N'duc@studyhub.edu.vn',    '0902345678', 2, N'CNTT02', '2004-04-20', N'Nam'),
-    (11, 18,   'SV011', N'Trần Thảo Vy',          N'vy@studyhub.edu.vn',     '0913456789', 2, N'CNTT02', '2004-10-08', N'Nữ'),
-    (12, 19,   'SV012', N'Phạm Anh Tuấn',         N'tuan@studyhub.edu.vn',   '0924567890', 2, N'CNTT02', '2003-09-25', N'Nam'),
+    (10, 17,   'SV010', N'Nguyễn Minh Đức',       N'duc@studyhub.edu.vn',    '0902345678', 2, '2004-04-20', N'Nam'),
+    (11, 18,   'SV011', N'Trần Thảo Vy',          N'vy@studyhub.edu.vn',     '0913456789', 2, '2004-10-08', N'Nữ'),
+    (12, 19,   'SV012', N'Phạm Anh Tuấn',         N'tuan@studyhub.edu.vn',   '0924567890', 2, '2003-09-25', N'Nam'),
     -- Lớp HTTT01 (thêm 4 SV -> tổng 5 SV)
-    (13, 20,   'SV013', N'Lê Phương Thảo',        N'thao@studyhub.edu.vn',   '0935678901', 3, N'HTTT01', '2004-06-12', N'Nữ'),
-    (14, 21,   'SV014', N'Võ Đăng Khoa',          N'khoa@studyhub.edu.vn',   '0946789012', 3, N'HTTT01', '2004-03-30', N'Nam'),
-    (15, 22,   'SV015', N'Ngô Lan Phương',        N'phuong@studyhub.edu.vn', '0957890123', 3, N'HTTT01', '2004-11-17', N'Nữ'),
-    (16, 23,   'SV016', N'Dương Minh Quân',       N'quan@studyhub.edu.vn',   '0968901234', 3, N'HTTT01', '2003-08-04', N'Nam'),
+    (13, 20,   'SV013', N'Lê Phương Thảo',        N'thao@studyhub.edu.vn',   '0935678901', 3, '2004-06-12', N'Nữ'),
+    (14, 21,   'SV014', N'Võ Đăng Khoa',          N'khoa@studyhub.edu.vn',   '0946789012', 3, '2004-03-30', N'Nam'),
+    (15, 22,   'SV015', N'Ngô Lan Phương',        N'phuong@studyhub.edu.vn', '0957890123', 3, '2004-11-17', N'Nữ'),
+    (16, 23,   'SV016', N'Dương Minh Quân',       N'quan@studyhub.edu.vn',   '0968901234', 3, '2003-08-04', N'Nam'),
     -- Lớp KTPM01 (5 SV)
-    (17, 24,   'SV017', N'Đinh Mai Chi',          N'chi@studyhub.edu.vn',    '0979012345', 4, N'KTPM01', '2004-01-27', N'Nữ'),
-    (18, 25,   'SV018', N'Lý Việt Hoàng',         N'hoang@studyhub.edu.vn',  '0980123456', 4, N'KTPM01', '2004-07-09', N'Nam'),
-    (19, 26,   'SV019', N'Trịnh Hải Yến',         N'yen@studyhub.edu.vn',    '0903456789', 4, N'KTPM01', '2004-05-23', N'Nữ'),
-    (20, 27,   'SV020', N'Phan Tiến Đạt',         N'dat@studyhub.edu.vn',    '0914567890', 4, N'KTPM01', '2003-10-14', N'Nam'),
-    (21, 28,   'SV021', N'Hồ Như Quỳnh',          N'quynh@studyhub.edu.vn',  '0925678901', 4, N'KTPM01', '2004-12-01', N'Nữ'),
+    (17, 24,   'SV017', N'Đinh Mai Chi',          N'chi@studyhub.edu.vn',    '0979012345', 4, '2004-01-27', N'Nữ'),
+    (18, 25,   'SV018', N'Lý Việt Hoàng',         N'hoang@studyhub.edu.vn',  '0980123456', 4, '2004-07-09', N'Nam'),
+    (19, 26,   'SV019', N'Trịnh Hải Yến',         N'yen@studyhub.edu.vn',    '0903456789', 4, '2004-05-23', N'Nữ'),
+    (20, 27,   'SV020', N'Phan Tiến Đạt',         N'dat@studyhub.edu.vn',    '0914567890', 4, '2003-10-14', N'Nam'),
+    (21, 28,   'SV021', N'Hồ Như Quỳnh',          N'quynh@studyhub.edu.vn',  '0925678901', 4, '2004-12-01', N'Nữ'),
     -- Lớp KHMT01 (5 SV)
-    (22, 29,   'SV022', N'Tạ Thanh Sơn',          N'son@studyhub.edu.vn',    '0936789012', 5, N'KHMT01', '2004-02-08', N'Nam'),
-    (23, 30,   'SV023', N'Chu Mỹ Hạnh',           N'hanh@studyhub.edu.vn',   '0947890123', 5, N'KHMT01', '2004-06-19', N'Nữ'),
-    (24, 31,   'SV024', N'Nguyễn Hoàng Long',     N'long@studyhub.edu.vn',   '0958901234', 5, N'KHMT01', '2004-04-02', N'Nam'),
-    (25, 32,   'SV025', N'Trần Thanh Tú',         N'tu@studyhub.edu.vn',     '0969012345', 5, N'KHMT01', '2004-08-15', N'Nam'),
-    (26, 33,   'SV026', N'Phạm Văn Đông',         N'dong@studyhub.edu.vn',   '0970123456', 5, N'KHMT01', '2004-09-28', N'Nam'),
+    (22, 29,   'SV022', N'Tạ Thanh Sơn',          N'son@studyhub.edu.vn',    '0936789012', 5, '2004-02-08', N'Nam'),
+    (23, 30,   'SV023', N'Chu Mỹ Hạnh',           N'hanh@studyhub.edu.vn',   '0947890123', 5, '2004-06-19', N'Nữ'),
+    (24, 31,   'SV024', N'Nguyễn Hoàng Long',     N'long@studyhub.edu.vn',   '0958901234', 5, '2004-04-02', N'Nam'),
+    (25, 32,   'SV025', N'Trần Thanh Tú',         N'tu@studyhub.edu.vn',     '0969012345', 5, '2004-08-15', N'Nam'),
+    (26, 33,   'SV026', N'Phạm Văn Đông',         N'dong@studyhub.edu.vn',   '0970123456', 5, '2004-09-28', N'Nam'),
     -- Lớp ATTT01 (4 SV chưa cấp tài khoản đăng nhập để demo đa dạng trạng thái)
-    (27, NULL, 'SV027', N'Lê Đình Thực',          N'thuc@studyhub.edu.vn',   '0981234567', 6, N'ATTT01', '2004-11-11', N'Nam'),
-    (28, NULL, 'SV028', N'Nguyễn Thị Thanh Tâm',  N'tam@studyhub.edu.vn',    '0904567890', 6, N'ATTT01', '2004-03-07', N'Nữ'),
-    (29, NULL, 'SV029', N'Vũ Trung Kiên',         N'kien@studyhub.edu.vn',   '0915678901', 6, N'ATTT01', '2003-07-21', N'Nam'),
-    (30, NULL, 'SV030', N'Đào Minh Nguyệt',       N'nguyet@studyhub.edu.vn', '0926789012', 6, N'ATTT01', '2004-10-30', N'Nữ');
+    (27, NULL, 'SV027', N'Lê Đình Thực',          N'thuc@studyhub.edu.vn',   '0981234567', 6, '2004-11-11', N'Nam'),
+    (28, NULL, 'SV028', N'Nguyễn Thị Thanh Tâm',  N'tam@studyhub.edu.vn',    '0904567890', 6, '2004-03-07', N'Nữ'),
+    (29, NULL, 'SV029', N'Vũ Trung Kiên',         N'kien@studyhub.edu.vn',   '0915678901', 6, '2003-07-21', N'Nam'),
+    (30, NULL, 'SV030', N'Đào Minh Nguyệt',       N'nguyet@studyhub.edu.vn', '0926789012', 6, '2004-10-30', N'Nữ');
     SET IDENTITY_INSERT dbo.students OFF;
 
     UPDATE c
@@ -406,10 +433,13 @@ BEGIN
 END
 GO
 
+-- Dữ liệu nguồn theo lớp hành chính chỉ tồn tại trong lúc nạp mẫu.
+CREATE TABLE #seed_assignments (id INT IDENTITY, teacher_id INT,subject_id INT,class_id INT,semester VARCHAR(20) COLLATE DATABASE_DEFAULT);
+CREATE TABLE #seed_grades (id INT IDENTITY, student_id INT,subject_id INT,semester VARCHAR(20) COLLATE DATABASE_DEFAULT,score DECIMAL(4,2),status VARCHAR(20),updated_at DATETIME2(0));
 -- 6. Bảng teaching_assignments (29 phân công trải đều 6 GV, 6 lớp, 3 học kỳ)
-IF NOT EXISTS (SELECT 1 FROM dbo.teaching_assignments)
+IF NOT EXISTS (SELECT 1 FROM #seed_assignments)
 BEGIN
-    INSERT INTO dbo.teaching_assignments (teacher_id, subject_id, class_id, semester) VALUES
+    INSERT INTO #seed_assignments (teacher_id, subject_id, class_id, semester) VALUES
     -- Học kỳ 2024-1 (6 phân công)
     (1, 6,  1, '2024-1'), -- GV Minh  | MH06 | CNTT01
     (3, 6,  2, '2024-1'), -- GV Hùng  | MH06 | CNTT02
@@ -446,9 +476,9 @@ END
 GO
 
 -- 7. Bảng grades (142 bản ghi điểm: 2024-1 & 2024-2 đã khóa; 2025-1 đang mở)
-IF NOT EXISTS (SELECT 1 FROM dbo.grades)
+IF NOT EXISTS (SELECT 1 FROM #seed_grades)
 BEGIN
-    INSERT INTO dbo.grades (student_id, subject_id, semester, score, status, updated_at) VALUES
+    INSERT INTO #seed_grades (student_id, subject_id, semester, score, status, updated_at) VALUES
     -- ========================================================================
     -- HỌC KỲ 2024-1 (30 bản ghi - Đã chốt sổ 'locked')
     -- ========================================================================
@@ -642,6 +672,9 @@ BEGIN
     ('grades',               'UPDATE',           77,   N'score=8.25; status=open',   N'score=8.50; status=open (SV001 - MH01)',                                             N'gv.minh@studyhub.edu.vn', DATEADD(DAY, -3,  SYSDATETIME())),
     ('grades',               'BATCH_IMPORT',     8,    NULL,                         N'subject_id=8; semester=2025-1; imported_rows=5 (KHMT01)',                            N'gv.thang@studyhub.edu.vn',DATEADD(DAY, -2,  SYSDATETIME())),
     ('users',                'CHANGE_PASSWORD',  4,    NULL,                         N'Sinh viên an@studyhub.edu.vn đã cập nhật mật khẩu cá nhân',                          N'an@studyhub.edu.vn',      DATEADD(HOUR, -6, SYSDATETIME()));
+    UPDATE a SET user_id=u.id
+    FROM dbo.audit_logs a JOIN dbo.users u ON u.email=a.changed_by
+    WHERE u.created_at<=a.changed_at;
 END
 GO
 
@@ -662,8 +695,8 @@ BEGIN TRY
     -- setup.bat cũng gọi file này trên CSDL cũ. Chỉ mở rộng đúng bộ mẫu gốc.
     IF (SELECT COUNT(*) FROM dbo.students) <> 30
        OR (SELECT COUNT(*) FROM dbo.classes WHERE class_code IN ('CNTT01','CNTT02','HTTT01','KTPM01','KHMT01','ATTT01')) <> 6
-       OR (SELECT COUNT(*) FROM dbo.teaching_assignments) <> 29
-       OR EXISTS (SELECT 1 FROM dbo.grades WHERE semester = '2025-1' AND status = 'locked')
+       OR (SELECT COUNT(*) FROM #seed_assignments) <> 29
+       OR EXISTS (SELECT 1 FROM #seed_grades WHERE semester = '2025-1' AND status = 'locked')
     BEGIN
         COMMIT;
         PRINT N'Bỏ qua phần mở rộng do dữ liệu khác bộ mẫu 30 sinh viên hoặc học kỳ đã khóa.';
@@ -843,10 +876,10 @@ BEGIN TRY
     )
         THROW 51002, N'Thiếu lớp mẫu hoặc lớp đã hết chỗ. Kiểm tra bộ dữ liệu gốc.', 1;
 
-    INSERT dbo.students (user_id, student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
+    INSERT dbo.students (user_id, student_code, full_name, email, phone, class_id, date_of_birth, gender)
     SELECT u.id, i.code, i.full_name, i.email,
            '09' + RIGHT('00000000' + CONVERT(VARCHAR(8), 10000000 + i.n * 172391), 8),
-           c.id, c.class_code, DATEADD(DAY, (i.n * 137) % 731, CONVERT(DATE,'20030101')), i.gender
+           c.id, DATEADD(DAY, (i.n * 137) % 731, CONVERT(DATE,'20030101')), i.gender
     FROM @students i JOIN dbo.users u ON u.email = i.email
     JOIN dbo.classes c ON c.class_code = i.class_code;
 
@@ -868,7 +901,7 @@ BEGIN TRY
         ('MH19', N'Học máy', 4),
         ('MH20', N'An toàn mạng', 3);
 
-    INSERT dbo.teaching_assignments (teacher_id, subject_id, class_id, semester)
+    INSERT #seed_assignments (teacher_id, subject_id, class_id, semester)
     SELECT t.id, m.id, c.id, a.semester
     FROM (VALUES
         ('CNTT03', '2024-1', 'MH06', 'GV003'),
@@ -923,10 +956,10 @@ BEGIN TRY
     -- Giữ MH10 trống để minh họa xóa môn. Các kỳ cũ là dữ liệu lịch sử đã khóa.
     ;WITH courses AS (
         SELECT DISTINCT a.class_id, a.subject_id, a.semester, m.code
-        FROM dbo.teaching_assignments a JOIN dbo.subjects m ON m.id = a.subject_id
+        FROM #seed_assignments a JOIN dbo.subjects m ON m.id = a.subject_id
         WHERE a.semester IN ('2024-1','2024-2','2025-1') AND m.code <> 'MH10'
     )
-    INSERT dbo.grades (student_id, subject_id, semester, score, status, updated_at)
+    INSERT #seed_grades (student_id, subject_id, semester, score, status, updated_at)
     SELECT s.id, a.subject_id, a.semester,
            CASE WHEN points > 100 THEN 10.0 ELSE points / 10.0 END,
            CASE WHEN a.semester = '2025-1' THEN 'open' ELSE 'locked' END,
@@ -947,11 +980,43 @@ BEGIN TRY
            CONCAT(N'Lớp ', i.class_code, N' • Học kỳ ', g.semester, N' • ', COUNT(*), N' điểm mẫu'),
            N'studyhub-seed', @now
     FROM @students i JOIN dbo.students s ON s.student_code = i.code
-    JOIN dbo.grades g ON g.student_id = s.id
+    JOIN #seed_grades g ON g.student_id = s.id
     GROUP BY i.class_code, g.semester;
 
     INSERT dbo.audit_logs (table_name, action, new_value, changed_by, changed_at)
     VALUES ('system','SEED_150',N'Đã thêm 120 sinh viên, 6 giảng viên, 6 lớp, 10 môn và 42 phân công.',N'studyhub-seed',@now);
+    IF EXISTS (SELECT 1 FROM dbo.course_sections) OR EXISTS (SELECT 1 FROM dbo.semesters)
+        THROW 51004, N'Chỉ nạp mẫu trên cơ sở dữ liệu mới.', 1;
+    INSERT dbo.academic_years(id) VALUES (2024),(2025);
+    INSERT dbo.semesters(academic_year_id,term_no,semester_name,status)
+    VALUES (2024,1,N'Học kỳ 1 năm học 2024-2025','locked'),
+           (2024,2,N'Học kỳ 2 năm học 2024-2025','locked'),
+           (2025,1,N'Học kỳ 1 năm học 2025-2026','open');
+
+    SELECT DISTINCT subject_id,semester,class_id INTO #groups FROM #seed_assignments
+    UNION SELECT g.subject_id,g.semester,s.class_id FROM #seed_grades g JOIN dbo.students s ON s.id=g.student_id;
+
+    INSERT dbo.course_sections(section_code,subject_id,semester_id,capacity)
+    SELECT CONCAT('HP',x.subject_id,'-',x.semester,'-',x.class_id),x.subject_id,k.id,c.max_students
+    FROM #groups x JOIN dbo.classes c ON c.id=x.class_id JOIN dbo.semesters k ON k.semester_code=x.semester;
+
+    INSERT dbo.teaching_assignments(teacher_id,section_id)
+    SELECT a.teacher_id,h.id FROM #seed_assignments a
+    JOIN dbo.course_sections h ON h.section_code=CONCAT('HP',a.subject_id,'-',a.semester,'-',a.class_id)
+    ORDER BY a.id;
+
+    INSERT dbo.enrollments(section_id,student_id)
+    SELECT h.id,s.id FROM #groups x JOIN dbo.students s ON s.class_id=x.class_id
+    JOIN dbo.course_sections h ON h.section_code=CONCAT('HP',x.subject_id,'-',x.semester,'-',x.class_id)
+    WHERE EXISTS (SELECT 1 FROM dbo.teaching_assignments a WHERE a.section_id=h.id)
+       OR EXISTS (SELECT 1 FROM #seed_grades g WHERE g.student_id=s.id AND g.subject_id=x.subject_id AND g.semester=x.semester);
+    INSERT dbo.grades(enrollment_id,score,status,updated_at)
+    SELECT e.id,g.score,g.status,g.updated_at
+    FROM #seed_grades g JOIN dbo.enrollments e ON e.student_id=g.student_id
+    JOIN dbo.course_sections h ON h.id=e.section_id AND h.subject_id=g.subject_id
+    JOIN dbo.semesters k ON k.id=h.semester_id AND k.semester_code=g.semester
+    ORDER BY g.id;
+    IF @@ROWCOUNT<>(SELECT COUNT(*) FROM #seed_grades) THROW 51005,N'Thiếu điểm mẫu.',1;
     COMMIT;
 END TRY
 BEGIN CATCH
@@ -959,16 +1024,19 @@ BEGIN CATCH
     THROW;
 END CATCH;
 GO
+DROP TABLE IF EXISTS #groups, #seed_grades, #seed_assignments;
 GO
 
 USE StudyHub_HQTCSDL;
 GO
--- Một CSDL cho khoa CNTT. Chỉ suy ra danh sách học từ lớp hành chính khi chuyển đổi lần đầu.
+-- Nâng cấp một lần. Dùng lệnh theo từng giai đoạn vì sau khi nâng cấp các cột cũ không còn.
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
-IF OBJECT_ID('dbo.course_sections') IS NULL
+IF COL_LENGTH('dbo.grades','enrollment_id') IS NULL
 BEGIN
-    CREATE TABLE dbo.course_sections (
+    IF OBJECT_ID('dbo.course_sections','U') IS NULL
+    BEGIN
+    EXEC sys.sp_executesql N'CREATE TABLE dbo.course_sections (
         id INT IDENTITY PRIMARY KEY,
         section_code VARCHAR(60) NOT NULL UNIQUE,
         subject_id INT NOT NULL REFERENCES dbo.subjects(id),
@@ -988,18 +1056,14 @@ BEGIN
     );
     ALTER TABLE dbo.teaching_assignments DROP CONSTRAINT fk_ta_class, uq_teaching_assignment;
     ALTER TABLE dbo.teaching_assignments ALTER COLUMN class_id INT NULL;
-    ALTER TABLE dbo.teaching_assignments ADD section_id INT NULL;
-END;
-GO
-IF OBJECT_ID('dbo.fk_grades_enrollment','F') IS NULL
-BEGIN
-    ;WITH legacy AS (
+    ALTER TABLE dbo.teaching_assignments ADD section_id INT NULL;';
+    EXEC sys.sp_executesql N';WITH legacy AS (
         SELECT subject_id,semester,class_id FROM dbo.teaching_assignments
         UNION
         SELECT g.subject_id,g.semester,s.class_id FROM dbo.grades g JOIN dbo.students s ON s.id=g.student_id
     )
     INSERT dbo.course_sections(section_code,subject_id,semester,capacity,source_class_id)
-    SELECT CONCAT('HP',x.subject_id,'-',x.semester,'-',COALESCE(x.class_id,0)),x.subject_id,x.semester,
+    SELECT CONCAT(''HP'',x.subject_id,''-'',x.semester,''-'',COALESCE(x.class_id,0)),x.subject_id,x.semester,
            (SELECT MAX(n) FROM (VALUES (ISNULL(c.max_students,40)),(cnt.n)) v(n)),x.class_id
     FROM legacy x LEFT JOIN dbo.classes c ON c.id=x.class_id
     CROSS APPLY (SELECT COUNT(*) n FROM dbo.students WHERE ISNULL(class_id,0)=ISNULL(x.class_id,0)) cnt;
@@ -1019,13 +1083,76 @@ BEGIN
 
     -- Khóa tự nhiên: mỗi sinh viên chỉ học một lớp của cùng môn trong một kỳ.
     ALTER TABLE dbo.grades WITH CHECK ADD CONSTRAINT fk_grades_enrollment
-        FOREIGN KEY(student_id,subject_id,semester) REFERENCES dbo.enrollments(student_id,subject_id,semester);
+        FOREIGN KEY(student_id,subject_id,semester) REFERENCES dbo.enrollments(student_id,subject_id,semester);';
+    END;
+
+    IF EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code NOT LIKE '[1-9][0-9][0-9][0-9]-[123]'
+               OR LEFT(semester_code,4)='9999')
+        THROW 51006, N'Cần đối chiếu mã kỳ cũ với năm học và kỳ 1, 2 hoặc 3 trước khi nâng cấp.',1;
+
+    -- Khóa ghi trong lúc đối chiếu. Giữ nguyên mã lớp, mã phân công, mã điểm và thời điểm cập nhật.
+    DROP TRIGGER IF EXISTS dbo.trg_grades_before_update, dbo.trg_grades_after_update_log,
+        dbo.trg_grades_guard_semester, dbo.trg_course_sections_guard_semester, dbo.trg_teaching_assignments_guard_semester;
+    ALTER TABLE dbo.semesters ADD academic_year_id INT NULL, term_no TINYINT NULL;
+    ALTER TABLE dbo.course_sections ADD semester_id INT NULL;
+    ALTER TABLE dbo.enrollments ADD id INT IDENTITY;
+    ALTER TABLE dbo.grades ADD enrollment_id INT NULL;
+    EXEC sys.sp_executesql N'INSERT dbo.academic_years(id)
+    SELECT DISTINCT CONVERT(INT,LEFT(semester_code,4)) FROM dbo.semesters;
+    UPDATE dbo.semesters SET academic_year_id=CONVERT(INT,LEFT(semester_code,4)),term_no=CONVERT(TINYINT,RIGHT(semester_code,1));
+    UPDATE h SET semester_id=k.id FROM dbo.course_sections h JOIN dbo.semesters k ON k.semester_code=h.semester;
+    UPDATE g SET enrollment_id=e.id FROM dbo.grades g JOIN dbo.enrollments e
+       ON e.student_id=g.student_id AND e.subject_id=g.subject_id AND e.semester=g.semester;
+    IF EXISTS(SELECT 1 FROM dbo.grades WHERE enrollment_id IS NULL)
+        THROW 51007,N''Không tìm thấy lượt học tương ứng với điểm cũ.'',1;';
+
+    -- Chỉ gỡ những khóa của lược đồ cũ. Một số do SQL Server tự đặt tên.
+    DECLARE @ddl NVARCHAR(MAX)=N'';
+    SELECT @ddl+=N'ALTER TABLE dbo.'+QUOTENAME(OBJECT_NAME(parent_object_id))+N' DROP CONSTRAINT '+QUOTENAME(name)+N';'
+    FROM sys.foreign_keys WHERE
+        (parent_object_id=OBJECT_ID('dbo.enrollments') AND referenced_object_id=OBJECT_ID('dbo.course_sections'))
+        OR (parent_object_id=OBJECT_ID('dbo.course_sections') AND referenced_object_id=OBJECT_ID('dbo.semesters'))
+        OR (parent_object_id=OBJECT_ID('dbo.teaching_assignments') AND referenced_object_id<>OBJECT_ID('dbo.teachers'))
+        OR parent_object_id=OBJECT_ID('dbo.grades');
+    EXEC sys.sp_executesql @ddl;
+    SET @ddl=N'';
+    SELECT @ddl+=N'ALTER TABLE dbo.'+QUOTENAME(OBJECT_NAME(c.parent_object_id))+N' DROP CONSTRAINT '+QUOTENAME(c.name)+N';'
+    FROM sys.key_constraints c
+    WHERE (c.parent_object_id=OBJECT_ID('dbo.enrollments') AND c.type='PK')
+       OR (c.parent_object_id=OBJECT_ID('dbo.course_sections') AND c.type='UQ' AND INDEX_COL('dbo.course_sections',c.unique_index_id,3)='semester')
+       OR (c.parent_object_id=OBJECT_ID('dbo.semesters') AND c.type='UQ' AND INDEX_COL('dbo.semesters',c.unique_index_id,1)='semester_code');
+    SELECT @ddl+=N'ALTER TABLE dbo.semesters DROP CONSTRAINT '+QUOTENAME(name)+N';'
+    FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID('dbo.semesters') AND definition LIKE '%semester_code%';
+    EXEC sys.sp_executesql @ddl;
+    DROP INDEX IF EXISTS idx_grades_semester_status ON dbo.grades;
+    ALTER TABLE dbo.grades DROP CONSTRAINT uq_grades_student_subject_sem,df_grades_semester;
+    ALTER TABLE dbo.teaching_assignments DROP CONSTRAINT df_ta_semester;
+    ALTER TABLE dbo.enrollments DROP CONSTRAINT uq_enrollment;
+    EXEC sys.sp_executesql N'ALTER TABLE dbo.grades DROP COLUMN student_id,subject_id,semester;
+    ALTER TABLE dbo.teaching_assignments DROP COLUMN class_id,subject_id,semester;
+    ALTER TABLE dbo.enrollments DROP COLUMN subject_id,semester;
+    ALTER TABLE dbo.course_sections DROP COLUMN semester,source_class_id;
+    ALTER TABLE dbo.semesters DROP COLUMN semester_code;
+    ALTER TABLE dbo.semesters ALTER COLUMN academic_year_id INT NOT NULL;
+    ALTER TABLE dbo.semesters ALTER COLUMN term_no TINYINT NOT NULL;
+    ALTER TABLE dbo.semesters ADD FOREIGN KEY(academic_year_id) REFERENCES dbo.academic_years(id),
+        CONSTRAINT uq_year_term UNIQUE(academic_year_id,term_no),CHECK(term_no BETWEEN 1 AND 3);
+    ALTER TABLE dbo.semesters ADD semester_code AS CONVERT(VARCHAR(20),CONCAT(academic_year_id,''-'',term_no)) PERSISTED UNIQUE;
+    ALTER TABLE dbo.course_sections ALTER COLUMN semester_id INT NOT NULL;
+    ALTER TABLE dbo.course_sections ADD FOREIGN KEY(semester_id) REFERENCES dbo.semesters(id);
+    CREATE INDEX ix_section_term ON dbo.course_sections(semester_id,subject_id);
+    ALTER TABLE dbo.teaching_assignments ADD FOREIGN KEY(section_id) REFERENCES dbo.course_sections(id);
+    ALTER TABLE dbo.enrollments ADD PRIMARY KEY(id),CONSTRAINT uq_section_student UNIQUE(section_id,student_id),
+        FOREIGN KEY(section_id) REFERENCES dbo.course_sections(id);
+    CREATE INDEX ix_enrollment_student ON dbo.enrollments(student_id,section_id);
+    ALTER TABLE dbo.grades ALTER COLUMN enrollment_id INT NOT NULL;
+    ALTER TABLE dbo.grades ADD CONSTRAINT uq_grade_enrollment UNIQUE(enrollment_id),
+        CONSTRAINT fk_grades_enrollment FOREIGN KEY(enrollment_id) REFERENCES dbo.enrollments(id);';
 END;
 UPDATE dbo.users
 SET fullname = N'Giáo vụ Khoa CNTT'
 WHERE id = 1 AND role = 'admin' AND fullname = N'Quản trị viên Hệ thống';
 COMMIT;
-GO
 GO
 
 -- ============================================================================
@@ -1051,10 +1178,10 @@ GO
 -- Chỉ công bố lớp học phần thuộc phiên đăng nhập hiện tại.
 CREATE OR ALTER VIEW dbo.v_sections AS
 SELECT h.id,h.section_code,h.section_code AS class_code,m.name AS class_name,h.capacity AS max_students,
-       h.semester,h.subject_id,m.code AS subject_code,m.name AS subject_name,
+       k.semester_code AS semester,k.id AS semester_id,k.academic_year_id,k.term_no,h.subject_id,m.code AS subject_code,m.name AS subject_name,
        h.capacity, k.status, (SELECT COUNT(*) FROM dbo.enrollments e WHERE e.section_id=h.id) AS current_students
 FROM dbo.course_sections h JOIN dbo.subjects m ON m.id=h.subject_id
-JOIN dbo.semesters k ON k.semester_code=h.semester
+JOIN dbo.semesters k ON k.id=h.semester_id
 WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
     SELECT 1 FROM dbo.fn_session_user() a WHERE
     (a.role='teacher' AND EXISTS(SELECT 1 FROM dbo.teaching_assignments t WHERE t.section_id=h.id AND t.teacher_id=a.teacher_id))
@@ -1063,13 +1190,14 @@ WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
 );
 GO
 CREATE OR ALTER VIEW dbo.v_section_assignments AS
-SELECT t.id,t.teacher_id,t.section_id,t.subject_id,t.semester
-FROM dbo.teaching_assignments t
+SELECT t.id,t.teacher_id,t.section_id,h.subject_id,k.semester_code AS semester
+FROM dbo.teaching_assignments t JOIN dbo.course_sections h ON h.id=t.section_id
+JOIN dbo.semesters k ON k.id=h.semester_id
 WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS(
     SELECT 1 FROM dbo.fn_session_user() a WHERE a.role='teacher' AND a.teacher_id=t.teacher_id);
 GO
 CREATE OR ALTER VIEW dbo.v_roster AS
-SELECT e.section_id,e.subject_id,e.semester,e.student_id,h.section_code,s.student_code,s.full_name,s.class_id,c.class_code
+SELECT e.id AS enrollment_id,e.section_id,h.subject_id,h.semester,e.student_id,h.section_code,s.student_code,s.full_name,s.class_id,c.class_code
 FROM dbo.enrollments e JOIN dbo.students s ON s.id=e.student_id
 JOIN dbo.v_sections h ON h.id=e.section_id LEFT JOIN dbo.classes c ON c.id=s.class_id
 WHERE USER_NAME() IN ('dbo','user_admin','user_teacher') OR EXISTS (
@@ -1082,8 +1210,9 @@ WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
     OR EXISTS (SELECT 1 FROM dbo.v_roster r WHERE r.student_id=s.id);
 GO
 CREATE OR ALTER VIEW dbo.v_visible_grades AS
-SELECT g.*,r.section_id,r.section_code FROM dbo.grades g JOIN dbo.v_roster r
-ON r.student_id=g.student_id AND r.subject_id=g.subject_id AND r.semester=g.semester;
+SELECT g.id,g.enrollment_id,r.student_id,r.subject_id,r.semester,g.score,g.status,g.updated_at,
+       r.section_id,r.section_code
+FROM dbo.grades g JOIN dbo.v_roster r ON r.enrollment_id=g.enrollment_id;
 GO
 
 -- [TV1 - Function 1] Đếm số sinh viên hiện tại trong một lớp
@@ -1171,18 +1300,19 @@ AS
 BEGIN
     IF EXISTS (
         SELECT 1
-        FROM dbo.teaching_assignments WITH(HOLDLOCK)
+        FROM dbo.teaching_assignments t WITH(HOLDLOCK)
+        JOIN dbo.course_sections h WITH(HOLDLOCK) ON h.id=t.section_id
+        JOIN dbo.semesters k ON k.id=h.semester_id
         WHERE teacher_id = @p_teacher_id
           AND (USER_NAME() IN ('dbo','user_admin') OR EXISTS(SELECT 1 FROM dbo.fn_session_user() a WHERE a.teacher_id=@p_teacher_id AND a.role='teacher'))
           AND subject_id = @p_subject_id
           AND section_id   = @p_section_id
-          AND semester = @p_semester
+          AND k.semester_code = @p_semester
     )
         RETURN 1;
 
     RETURN 0;
 END;
-GO
 GO
 
 -- ============================================================================
@@ -1202,8 +1332,8 @@ SELECT
     s.email,
     s.phone,
     s.class_id,
-    COALESCE(c.class_code, s.class_name) AS class_code,
-    COALESCE(c.class_name, s.class_name) AS class_full_name,
+    c.class_code,
+    c.class_name AS class_full_name,
     s.date_of_birth,
     s.gender,
     COUNT(g.id) AS total_subjects,
@@ -1215,7 +1345,7 @@ LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
 GROUP BY
     s.id, s.user_id, s.student_code, s.full_name, s.email, s.phone,
-    s.class_id, c.class_code, c.class_name, s.class_name, s.date_of_birth, s.gender;
+    s.class_id, c.class_code, c.class_name, s.date_of_birth, s.gender;
 GO
 
 -- [TV2 - View 2] Thống kê môn học (số SV học, điểm TB, min/max, tỷ lệ qua môn)
@@ -1269,7 +1399,7 @@ SELECT
     s.student_code,
     s.full_name,
     s.class_id,
-    COALESCE(c.class_code, s.class_name) AS class_code,
+    c.class_code,
     COUNT(g.id) AS graded_subjects,
     ISNULL(SUM(CASE WHEN g.score >= 4.00 THEN sub.credits ELSE 0 END), 0) AS earned_credits,
     dbo.fn_calc_student_gpa(s.id) AS gpa,
@@ -1285,7 +1415,7 @@ FROM dbo.v_visible_students s
 LEFT JOIN dbo.classes  c   ON c.id   = s.class_id
 LEFT JOIN dbo.v_visible_grades   g   ON g.student_id = s.id
 LEFT JOIN dbo.subjects sub ON sub.id = g.subject_id
-GROUP BY s.id, s.student_code, s.full_name, s.class_id, c.class_code, s.class_name;
+GROUP BY s.id, s.student_code, s.full_name, s.class_id, c.class_code;
 GO
 
 -- [TV5 - View 5] Nhật ký kiểm toán hệ thống (Audit Logs)
@@ -1297,13 +1427,32 @@ SELECT
     a.record_id,
     a.old_value,
     a.new_value,
-    a.changed_by,
+    a.user_id, a.changed_by,
     COALESCE(u.fullname, a.changed_by) AS actor_name,
-    COALESCE(u.role, 'system') AS actor_role,
+    COALESCE(u.role, CASE WHEN a.changed_by IN (N'system',N'studyhub-seed') THEN 'system' ELSE 'unlinked' END) AS actor_role,
     a.changed_at
 FROM dbo.audit_logs a
-LEFT JOIN dbo.users u ON u.email = a.changed_by;
+LEFT JOIN dbo.users u ON u.id = a.user_id;
 GO
+
+-- Danh mục đăng ký chỉ trả thông tin công khai và trạng thái của chính sinh viên.
+CREATE OR ALTER VIEW dbo.v_registration AS
+SELECT h.id,h.section_code,m.name AS subject_name,m.code AS subject_code,m.credits,
+       k.semester_code AS semester,h.capacity,
+       (SELECT COUNT(*) FROM dbo.enrollments e WHERE e.section_id=h.id) AS occupied,
+       (SELECT STRING_AGG(t.full_name,N', ') FROM dbo.teaching_assignments ta
+          JOIN dbo.teachers t ON t.id=ta.teacher_id WHERE ta.section_id=h.id) AS instructors,
+       CASE WHEN g.id IS NOT NULL THEN 'graded' WHEN mine.id IS NOT NULL THEN 'joined'
+            WHEN EXISTS(SELECT 1 FROM dbo.enrollments e JOIN dbo.course_sections x ON x.id=e.section_id
+                        WHERE e.student_id=s.id AND x.subject_id=h.subject_id AND x.semester_id=k.id)
+            THEN 'duplicate' ELSE 'available' END AS state
+FROM dbo.fn_session_user() a JOIN dbo.students s ON s.user_id=a.user_id
+CROSS JOIN dbo.course_sections h
+JOIN dbo.semesters k ON k.id=h.semester_id
+JOIN dbo.subjects m ON m.id=h.subject_id
+LEFT JOIN dbo.enrollments mine ON mine.section_id=h.id AND mine.student_id=s.id
+LEFT JOIN dbo.grades g ON g.enrollment_id=mine.id
+WHERE a.role='student' AND k.status='open' AND k.registration_open=1;
 GO
 
 -- ============================================================================
@@ -1343,33 +1492,43 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    DECLARE @capacity INT, @subject INT, @term VARCHAR(20), @actor NVARCHAR(100);
-    SELECT @actor=email FROM dbo.fn_session_user() WHERE role='admin';
-    IF USER_NAME()<>'dbo' AND @actor IS NULL THROW 50052,N'Cần phiên giáo vụ hợp lệ.',1;
+    DECLARE @capacity INT, @subject INT, @term INT, @actor_id INT, @actor NVARCHAR(100);
+    DECLARE @role VARCHAR(20), @self INT, @registration BIT;
+    SELECT @actor_id=a.user_id,@actor=a.email,@role=a.role,@self=s.id
+    FROM dbo.fn_session_user() a LEFT JOIN dbo.students s ON s.user_id=a.user_id;
+    IF @role='student'
+    BEGIN
+        IF @student IS NOT NULL OR @self IS NULL THROW 50072,N'Chỉ được đăng ký cho chính mình.',1;
+        SET @student=@self;
+    END
+    ELSE IF USER_NAME()<>'dbo' AND ISNULL(@role,'')<>'admin' THROW 50052,N'Phiên không hợp lệ.',1;
     BEGIN TRY
         BEGIN TRAN;
-        SELECT @capacity=h.capacity,@subject=h.subject_id,@term=h.semester
+        SELECT @capacity=h.capacity,@subject=h.subject_id,@term=h.semester_id,@registration=k.registration_open
         FROM dbo.course_sections h WITH(UPDLOCK,HOLDLOCK)
-        JOIN dbo.semesters k WITH(HOLDLOCK) ON h.semester=k.semester_code
+        JOIN dbo.semesters k WITH(HOLDLOCK) ON h.semester_id=k.id
         WHERE h.id=@section AND k.status='open';
         IF @capacity IS NULL THROW 50051,N'Lớp học phần không tồn tại hoặc học kỳ đã khóa.',1;
+        IF @role='student' AND @registration=0 THROW 50073,N'Đợt đăng ký đã đóng.',1;
         IF @remove=1
         BEGIN
-            IF EXISTS(SELECT 1 FROM dbo.grades WHERE student_id=@student AND subject_id=@subject AND semester=@term)
+            IF EXISTS(SELECT 1 FROM dbo.grades g JOIN dbo.enrollments e ON e.id=g.enrollment_id WHERE e.student_id=@student AND e.section_id=@section)
                 THROW 50061,N'Không thể rút sinh viên đã có điểm.',1;
             DELETE dbo.enrollments WHERE section_id=@section AND student_id=@student;
             IF @@ROWCOUNT=0 THROW 50062,N'Sinh viên không thuộc lớp học phần.',1;
         END
         ELSE
         BEGIN
-            IF EXISTS(SELECT 1 FROM dbo.enrollments WHERE student_id=@student AND subject_id=@subject AND semester=@term)
+            IF EXISTS(SELECT 1 FROM dbo.enrollments e WITH(UPDLOCK,HOLDLOCK)
+                      JOIN dbo.course_sections h ON h.id=e.section_id
+                      WHERE e.student_id=@student AND h.subject_id=@subject AND h.semester_id=@term)
                 THROW 50063,N'Sinh viên đã học môn này trong kỳ.',1;
             IF (SELECT COUNT(*) FROM dbo.enrollments WHERE section_id=@section)>=@capacity
                 THROW 50064,N'Lớp học phần đã đủ sĩ số.',1;
-            INSERT dbo.enrollments(section_id,student_id,subject_id,semester) VALUES(@section,@student,@subject,@term);
+            INSERT dbo.enrollments(section_id,student_id) VALUES(@section,@student);
         END
-        INSERT dbo.audit_logs(table_name,action,record_id,new_value,changed_by)
-        VALUES ('enrollments',IIF(@remove=1,'WITHDRAW','ENROLL'),@section,CONCAT('student_id=',@student),COALESCE(@actor,ORIGINAL_LOGIN()));
+        INSERT dbo.audit_logs(table_name,action,record_id,new_value,user_id,changed_by)
+        VALUES ('enrollments',IIF(@remove=1,'WITHDRAW','ENROLL'),@section,CONCAT('student_id=',@student),@actor_id,COALESCE(@actor,ORIGINAL_LOGIN()));
         COMMIT;
     END TRY
     BEGIN CATCH
@@ -1396,22 +1555,20 @@ BEGIN
             THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
 
-        IF NOT EXISTS (SELECT 1 FROM dbo.course_sections WHERE id=@p_section_id AND semester=@p_semester AND subject_id=@p_subject_id)
+        IF NOT EXISTS (SELECT 1 FROM dbo.course_sections h WITH(HOLDLOCK) JOIN dbo.semesters k ON k.id=h.semester_id
+                       WHERE h.id=@p_section_id AND k.semester_code=@p_semester AND h.subject_id=@p_subject_id)
             THROW 50060,N'Sai lớp học phần, môn học hoặc học kỳ.',1;
         IF EXISTS (
             SELECT 1
             FROM dbo.teaching_assignments
             WHERE teacher_id = @p_teacher_id
-              AND subject_id = @p_subject_id
-              AND section_id   = @p_section_id
-              AND semester   = @p_semester
+              AND section_id = @p_section_id
         )
         BEGIN
             THROW 50010, N'Phân công giảng dạy này đã tồn tại trong học kỳ!', 1;
         END
 
-        INSERT INTO dbo.teaching_assignments (teacher_id, subject_id, section_id, semester)
-        VALUES (@p_teacher_id, @p_subject_id, @p_section_id, @p_semester);
+        INSERT INTO dbo.teaching_assignments (teacher_id, section_id) VALUES (@p_teacher_id, @p_section_id);
         COMMIT;
     END TRY
     BEGIN CATCH
@@ -1435,6 +1592,7 @@ BEGIN
     SET NOCOUNT ON;
 
     DECLARE @v_section_id INT         = NULL;
+    DECLARE @v_enrollment_id INT;
     DECLARE @v_grade_id INT         = NULL;
     DECLARE @v_status   VARCHAR(20) = NULL;
 
@@ -1454,8 +1612,11 @@ BEGIN
         IF @p_score < 0 OR @p_score > 10
             THROW 50011, N'Điểm số phải nằm trong khoảng từ 0 đến 10!', 1;
 
-        SELECT @v_section_id=section_id FROM dbo.enrollments WITH(HOLDLOCK)
-        WHERE student_id=@p_student_id AND subject_id=@p_subject_id AND semester=@p_semester;
+        SELECT @v_section_id=e.section_id,@v_enrollment_id=e.id
+        FROM dbo.enrollments e WITH(HOLDLOCK)
+        JOIN dbo.course_sections h WITH(HOLDLOCK) ON h.id=e.section_id
+        JOIN dbo.semesters k ON k.id=h.semester_id
+        WHERE e.student_id=@p_student_id AND h.subject_id=@p_subject_id AND k.semester_code=@p_semester;
         IF @v_section_id IS NULL OR (@p_section_id IS NOT NULL AND @p_section_id<>@v_section_id)
             THROW 50012,N'Sinh viên không thuộc lớp học phần đã chọn.',1;
 
@@ -1474,9 +1635,7 @@ BEGIN
 
         SELECT TOP 1 @v_grade_id = id, @v_status = status
         FROM dbo.grades WITH(UPDLOCK,HOLDLOCK)
-        WHERE student_id = @p_student_id
-          AND subject_id = @p_subject_id
-          AND semester   = @p_semester;
+        WHERE enrollment_id = @v_enrollment_id;
 
         IF @v_grade_id IS NOT NULL
         BEGIN
@@ -1489,8 +1648,8 @@ BEGIN
         END
         ELSE
         BEGIN
-            INSERT INTO dbo.grades (student_id, subject_id, semester, score, status)
-            VALUES (@p_student_id, @p_subject_id, @p_semester, @p_score, 'open');
+            INSERT INTO dbo.grades(enrollment_id,score,status)
+            VALUES (@v_enrollment_id,@p_score,'open');
         END
         COMMIT;
     END TRY
@@ -1565,8 +1724,8 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_caller_email NVARCHAR(100);
-    SELECT @v_caller_email=email FROM dbo.fn_session_user() WHERE user_id=@p_user_id;
+    DECLARE @v_caller_id INT, @v_caller_email NVARCHAR(100);
+    SELECT @v_caller_id=user_id,@v_caller_email=email FROM dbo.fn_session_user() WHERE user_id=@p_user_id;
     IF USER_NAME() <> N'dbo' AND @v_caller_email IS NULL
         THROW 50017, N'Bạn chỉ được phép đổi mật khẩu cho chính tài khoản của mình!', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.users WHERE id=@p_user_id)
@@ -1576,8 +1735,8 @@ BEGIN
     SET password = @p_new_pass_hash
     WHERE id = @p_user_id;
 
-    INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
-    VALUES ('users', 'CHANGE_PASSWORD', @p_user_id, N'***', N'PASSWORD_UPDATED', COALESCE(@v_caller_email, ORIGINAL_LOGIN()));
+    INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
+    VALUES ('users', 'CHANGE_PASSWORD', @p_user_id, N'***', N'PASSWORD_UPDATED', @v_caller_id, COALESCE(@v_caller_email, ORIGINAL_LOGIN()));
 END;
 GO
 
@@ -1599,11 +1758,57 @@ BEGIN
     DELETE FROM dbo.app_sessions WHERE token_hash=HASHBYTES('SHA2_256',@token);
 END;
 GO
+
+-- Giáo vụ mở học kỳ, tạo năm học nếu đây là học kỳ đầu tiên của năm đó.
+CREATE OR ALTER PROCEDURE dbo.sp_create_semester
+    @year INT, @term TINYINT, @start_date DATE=NULL, @end_date DATE=NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF USER_NAME()<>'dbo' AND NOT EXISTS(SELECT 1 FROM dbo.fn_session_user() WHERE role='admin')
+        THROW 50052,N'Cần phiên giáo vụ hợp lệ.',1;
+    IF @year NOT BETWEEN 1000 AND 9998 OR @term NOT BETWEEN 1 AND 3 OR @end_date<@start_date
+        THROW 50068,N'Năm học, học kỳ hoặc khoảng ngày không hợp lệ.',1;
+    BEGIN TRY
+        BEGIN TRAN;
+        IF NOT EXISTS (SELECT 1 FROM dbo.academic_years WITH(UPDLOCK,HOLDLOCK) WHERE id=@year)
+            INSERT dbo.academic_years(id) VALUES(@year);
+        IF EXISTS (SELECT 1 FROM dbo.semesters WITH(UPDLOCK,HOLDLOCK) WHERE academic_year_id=@year AND term_no=@term)
+            THROW 50069,N'Học kỳ này đã tồn tại trong năm học.',1;
+        INSERT dbo.semesters(academic_year_id,term_no,semester_name,start_date,end_date)
+        SELECT @year,@term,CONCAT(IIF(@term=3,N'Học kỳ hè',CONCAT(N'Học kỳ ',@term)),N' năm học ',year_code),@start_date,@end_date
+        FROM dbo.academic_years WHERE id=@year;
+        COMMIT;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_set_registration @term INT,@enabled BIT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @uid INT,@email NVARCHAR(100);
+    SELECT @uid=user_id,@email=email FROM dbo.fn_session_user() WHERE role='admin';
+    IF @uid IS NULL THROW 50052,N'Cần phiên giáo vụ hợp lệ.',1;
+    BEGIN TRAN;
+    UPDATE dbo.semesters SET registration_open=@enabled
+    WHERE id=@term AND status='open' AND registration_open<>@enabled;
+    IF @@ROWCOUNT<>1 THROW 50074,N'Học kỳ đã khóa hoặc trạng thái đã thay đổi. Vui lòng tải lại.',1;
+    INSERT dbo.audit_logs(table_name,action,record_id,user_id,changed_by)
+    VALUES('semesters',IIF(@enabled=1,'OPEN_REGISTRATION','CLOSE_REGISTRATION'),@term,@uid,@email);
+    COMMIT;
+END;
 GO
 
 -- ============================================================================
 -- 07_Triggers.sql
--- 10 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
+-- 11 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -1705,7 +1910,9 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM deleted d
-        INNER JOIN dbo.grades g ON g.subject_id = d.id
+        JOIN dbo.course_sections h ON h.subject_id=d.id
+        JOIN dbo.enrollments e ON e.section_id=h.id
+        JOIN dbo.grades g ON g.enrollment_id=e.id
     )
     BEGIN
         THROW 50020, N'Không thể xóa môn học vì đã có sinh viên được ghi nhận điểm!', 1;
@@ -1733,18 +1940,19 @@ BEGIN
         FROM deleted d
         INNER JOIN inserted i ON i.id = d.id
         WHERE d.status='locked' OR EXISTS (
-            SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
-            WHERE h.semester_code IN (d.semester,i.semester) AND h.status='locked'
+            SELECT 1 FROM dbo.semesters k WITH(HOLDLOCK)
+            JOIN dbo.course_sections h ON h.semester_id=k.id
+            JOIN dbo.enrollments e ON e.section_id=h.id
+            WHERE e.id IN (d.enrollment_id,i.enrollment_id) AND k.status='locked'
         )
     )
         THROW 50022, N'Bản ghi điểm đã bị khóa (locked), không thể chỉnh sửa!', 1;
 
+    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.id=i.id WHERE i.enrollment_id<>d.enrollment_id)
+        THROW 50070, N'Không thể chuyển điểm sang lượt học khác.',1;
+
     UPDATE g
-    SET
-        g.student_id = i.student_id,
-        g.subject_id = i.subject_id,
-        g.semester   = i.semester,
-        g.score      = i.score,
+    SET g.score      = i.score,
         g.status     = i.status,
         g.updated_at = SYSDATETIME()
     FROM dbo.grades g
@@ -1759,9 +1967,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
     IF EXISTS (SELECT 1 FROM deleted WHERE status='locked') OR EXISTS (
-        SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
-        WHERE h.status='locked' AND (EXISTS (SELECT 1 FROM inserted i WHERE i.semester=h.semester_code)
-                                 OR EXISTS (SELECT 1 FROM deleted d WHERE d.semester=h.semester_code))
+        SELECT 1 FROM dbo.semesters k WITH(HOLDLOCK)
+        JOIN dbo.course_sections h ON h.semester_id=k.id
+        JOIN dbo.enrollments e ON e.section_id=h.id
+        JOIN (SELECT enrollment_id FROM inserted UNION SELECT enrollment_id FROM deleted) t ON t.enrollment_id=e.id
+        WHERE k.status='locked'
     )
         THROW 50053, N'Không thể thêm hoặc xóa điểm của học kỳ đã khóa!', 1;
 END;
@@ -1775,19 +1985,17 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_actor NVARCHAR(100) = COALESCE(
-        (SELECT email FROM dbo.fn_session_user()),
-        ORIGINAL_LOGIN()
-    );
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = ORIGINAL_LOGIN();
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
-    INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+    INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
     SELECT
         'grades',
         'UPDATE_GRADE',
         i.id,
         CONCAT(N'score=', CAST(d.score AS NVARCHAR(10)), N', status=', d.status),
         CONCAT(N'score=', CAST(i.score AS NVARCHAR(10)), N', status=', i.status),
-        @v_actor
+        @v_actor_id, @v_actor
     FROM inserted i
     INNER JOIN deleted d ON d.id = i.id
     WHERE i.score <> d.score OR i.status <> d.status;
@@ -1829,11 +2037,17 @@ BEGIN
     SET NOCOUNT ON;
     IF EXISTS (
         SELECT 1 FROM dbo.semesters k WITH (HOLDLOCK)
-        JOIN (SELECT semester FROM inserted UNION SELECT semester FROM deleted) t
-          ON t.semester = k.semester_code
+        JOIN (SELECT semester_id FROM inserted UNION SELECT semester_id FROM deleted) t ON t.semester_id=k.id
         WHERE k.status = 'locked'
     )
         THROW 50066, N'Không thể thay đổi lớp học phần của học kỳ đã khóa.', 1;
+    IF EXISTS(SELECT 1 FROM inserted i JOIN deleted d ON d.id=i.id
+              WHERE (i.semester_id<>d.semester_id OR i.subject_id<>d.subject_id)
+                AND (EXISTS(SELECT 1 FROM dbo.enrollments e WITH(HOLDLOCK) WHERE e.section_id=i.id)
+                  OR EXISTS(SELECT 1 FROM dbo.teaching_assignments a WITH(HOLDLOCK) WHERE a.section_id=i.id)))
+        THROW 50071,N'Lớp đã phân công hoặc có sinh viên không thể đổi môn hay học kỳ.',1;
+    IF EXISTS(SELECT 1 FROM inserted i WHERE i.capacity<(SELECT COUNT(*) FROM dbo.enrollments e WITH(HOLDLOCK) WHERE e.section_id=i.id))
+        THROW 50064,N'Sức chứa nhỏ hơn sĩ số hiện tại.',1;
 END;
 GO
 
@@ -1846,13 +2060,36 @@ BEGIN
     SET NOCOUNT ON;
     IF EXISTS (
         SELECT 1 FROM dbo.semesters k WITH (HOLDLOCK)
-        JOIN (SELECT semester FROM inserted UNION SELECT semester FROM deleted) t
-          ON t.semester = k.semester_code
+        JOIN dbo.course_sections h ON h.semester_id=k.id
+        JOIN (SELECT section_id FROM inserted UNION SELECT section_id FROM deleted) t ON t.section_id=h.id
         WHERE k.status = 'locked'
     )
         THROW 50067, N'Không thể thay đổi phân công giảng dạy của học kỳ đã khóa.', 1;
 END;
 GO
+
+-- Bảo vệ cả thao tác trực tiếp nhiều dòng, kể cả khi hai lớp cùng môn thuộc cùng kỳ.
+CREATE OR ALTER TRIGGER dbo.trg_enrollments_guard
+ON dbo.enrollments AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.id=i.id
+               WHERE i.student_id<>d.student_id OR i.section_id<>d.section_id)
+        THROW 50070,N'Không thể đổi sinh viên hay lớp của lượt học hiện có.',1;
+    IF EXISTS (SELECT 1 FROM (SELECT section_id FROM inserted UNION SELECT section_id FROM deleted) t
+               JOIN dbo.course_sections h WITH(UPDLOCK,HOLDLOCK) ON h.id=t.section_id
+               JOIN dbo.semesters k WITH(HOLDLOCK) ON k.id=h.semester_id WHERE k.status='locked')
+        THROW 50051,N'Học kỳ đã khóa.',1;
+    IF EXISTS (SELECT 1 FROM dbo.enrollments e WITH(UPDLOCK,HOLDLOCK)
+               JOIN dbo.course_sections h ON h.id=e.section_id
+               WHERE e.student_id IN (SELECT student_id FROM inserted)
+               GROUP BY e.student_id,h.subject_id,h.semester_id HAVING COUNT(*)>1)
+        THROW 50063,N'Sinh viên đã học môn này trong kỳ.',1;
+    IF EXISTS (SELECT 1 FROM dbo.course_sections h JOIN dbo.enrollments e WITH(UPDLOCK,HOLDLOCK) ON e.section_id=h.id
+               WHERE h.id IN (SELECT section_id FROM inserted) GROUP BY h.id,h.capacity HAVING COUNT(*)>h.capacity)
+        THROW 50064,N'Lớp học phần đã đủ sĩ số.',1;
+END;
 GO
 
 -- ============================================================================
@@ -1878,14 +2115,16 @@ BEGIN
     DECLARE @v_new_class_code NVARCHAR(50) = NULL;
     DECLARE @v_cur_students   INT          = 0;
     DECLARE @v_max_students   INT          = 0;
-    DECLARE @v_actor          NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     BEGIN TRY
         BEGIN TRANSACTION;
 
-        SELECT @v_old_class_id = class_id, @v_old_class_code = class_name
-        FROM dbo.students WITH (UPDLOCK, ROWLOCK)
-        WHERE id = @p_student_id;
+        SELECT @v_old_class_id = s.class_id, @v_old_class_code = c.class_code
+        FROM dbo.students s WITH (UPDLOCK, ROWLOCK)
+        LEFT JOIN dbo.classes c ON c.id = s.class_id
+        WHERE s.id = @p_student_id;
 
         IF @@ROWCOUNT = 0
             THROW 50030, N'Không tìm thấy sinh viên cần chuyển lớp!', 1;
@@ -1907,17 +2146,17 @@ BEGIN
             THROW 50033, N'Lớp đích đã đạt sĩ số tối đa, không thể chuyển lớp!', 1;
 
         UPDATE dbo.students
-        SET class_id = @p_new_class_id, class_name = @v_new_class_code
+        SET class_id = @p_new_class_id
         WHERE id = @p_student_id;
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'students',
             'TRANSFER_CLASS',
             @p_student_id,
             N'class=' + COALESCE(@v_old_class_code, N'NONE'),
             N'class=' + @v_new_class_code,
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;
@@ -1941,7 +2180,8 @@ BEGIN
 
     DECLARE @v_code  VARCHAR(50)   = NULL;
     DECLARE @v_name  NVARCHAR(100) = NULL;
-    DECLARE @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -1953,16 +2193,16 @@ BEGIN
         IF @v_code IS NULL
             THROW 50034, N'Không tìm thấy môn học cần xóa!', 1;
 
-        IF EXISTS (SELECT 1 FROM dbo.grades WHERE subject_id=@p_subject_id)
+        IF EXISTS (SELECT 1 FROM dbo.grades g JOIN dbo.enrollments e ON e.id=g.enrollment_id JOIN dbo.course_sections h ON h.id=e.section_id WHERE h.subject_id=@p_subject_id)
             THROW 50020,N'Môn học đã có điểm.',1;
-        IF EXISTS (SELECT 1 FROM dbo.enrollments WHERE subject_id=@p_subject_id)
+        IF EXISTS (SELECT 1 FROM dbo.enrollments e JOIN dbo.course_sections h ON h.id=e.section_id WHERE h.subject_id=@p_subject_id)
             THROW 50065,N'Môn học đang có sinh viên tham gia.',1;
-        DELETE FROM dbo.teaching_assignments WHERE subject_id = @p_subject_id;
+        DELETE a FROM dbo.teaching_assignments a JOIN dbo.course_sections h ON h.id=a.section_id WHERE h.subject_id=@p_subject_id;
         DELETE FROM dbo.course_sections WHERE subject_id=@p_subject_id;
         DELETE FROM dbo.subjects             WHERE id = @p_subject_id;
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
-        VALUES ('subjects', 'DELETE_SUBJECT', @p_subject_id, @v_code + N' - ' + @v_name, N'DELETED', @v_actor);
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
+        VALUES ('subjects', 'DELETE_SUBJECT', @p_subject_id, @v_code + N' - ' + @v_name, N'DELETED', @v_actor_id, @v_actor);
 
         COMMIT TRANSACTION;
     END TRY
@@ -1998,7 +2238,8 @@ BEGIN
     DECLARE @v_student_id INT;
     DECLARE @v_row_section_id INT;
     DECLARE @v_count      INT = 0;
-    DECLARE @v_actor      NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     -- Không chấp nhận vai trò hoặc mã giảng viên tự khai qua tham số.
     IF USER_NAME() <> N'dbo' AND NOT EXISTS (
@@ -2010,7 +2251,6 @@ BEGIN
         THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
 
-    SELECT @v_actor=email FROM dbo.fn_session_user();
     IF @p_actor_role NOT IN ('admin', 'teacher')
         THROW 50035, N'Tài khoản không có quyền nhập điểm hàng loạt!', 1;
 
@@ -2062,8 +2302,9 @@ BEGIN
                 -- Web cố định một lớp. Khi bỏ trống lớp trên SSMS, tra lại theo từng sinh viên.
                 SET @v_row_section_id = @p_section_id;
                 IF @v_row_section_id IS NULL
-                    SELECT @v_row_section_id=section_id FROM dbo.enrollments WITH(HOLDLOCK)
-                    WHERE student_id=@v_student_id AND subject_id=@p_subject_id AND semester=@p_semester;
+                    SELECT @v_row_section_id=e.section_id FROM dbo.enrollments e WITH(HOLDLOCK)
+                    JOIN dbo.course_sections h ON h.id=e.section_id JOIN dbo.semesters k ON k.id=h.semester_id
+                    WHERE e.student_id=@v_student_id AND h.subject_id=@p_subject_id AND k.semester_code=@p_semester;
 
                 EXEC dbo.sp_upsert_grade @v_student_id,@p_subject_id,@p_semester,@v_score,
                                          @p_actor_role,@p_teacher_id,@v_row_section_id;
@@ -2071,14 +2312,14 @@ BEGIN
             END
         END
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'grades',
             'BATCH_IMPORT',
             @p_subject_id,
             NULL,
             CONCAT(N'Imported ', @v_count, N' grades for semester ', @p_semester),
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;
@@ -2101,7 +2342,8 @@ BEGIN
     SET XACT_ABORT ON;
 
     DECLARE @v_affected INT = 0;
-    DECLARE @v_actor    NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
         THROW 50041, N'Vui lòng chọn học kỳ cần chốt điểm!', 1;
@@ -2115,28 +2357,25 @@ BEGIN
                        WHERE semester_code=@p_semester AND status='open')
             THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
-        SELECT @v_affected = COUNT(*)
-        FROM dbo.grades WITH (UPDLOCK)
-        WHERE semester = @p_semester AND status = 'open';
-
+        UPDATE g SET status = 'locked', updated_at = SYSDATETIME()
+        FROM dbo.grades g JOIN dbo.enrollments e ON e.id=g.enrollment_id
+        JOIN dbo.course_sections h ON h.id=e.section_id JOIN dbo.semesters k ON k.id=h.semester_id
+        WHERE k.semester_code=@p_semester AND g.status='open';
+        SET @v_affected=@@ROWCOUNT;
         IF @v_affected = 0
             THROW 50042, N'Không có bản ghi điểm nào đang mở trong học kỳ này để khóa!', 1;
 
-        UPDATE dbo.grades
-        SET status = 'locked', updated_at = SYSDATETIME()
-        WHERE semester = @p_semester AND status = 'open';
-
-        UPDATE dbo.semesters SET status='locked', locked_at=SYSDATETIME(), locked_by=@v_actor
+        UPDATE dbo.semesters SET status='locked', registration_open=0, locked_at=SYSDATETIME(), locked_by=@v_actor
         WHERE semester_code=@p_semester;
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'grades',
             'LOCK_SEMESTER',
             NULL,
             CONCAT(N'semester=', @p_semester, N', open_count=', @v_affected),
             N'status=locked',
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;
@@ -2170,7 +2409,8 @@ BEGIN
     DECLARE @v_class_code   NVARCHAR(50)  = NULL;
     DECLARE @v_cur_students INT           = 0;
     DECLARE @v_max_students INT           = 0;
-    DECLARE @v_actor        NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -2200,7 +2440,7 @@ BEGIN
 
         SET @v_user_id = SCOPE_IDENTITY();
 
-        INSERT INTO dbo.students (user_id, student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
+        INSERT INTO dbo.students (user_id, student_code, full_name, email, phone, class_id, date_of_birth, gender)
         VALUES (
             @v_user_id,
             UPPER(LTRIM(RTRIM(@p_student_code))),
@@ -2208,21 +2448,20 @@ BEGIN
             LOWER(LTRIM(RTRIM(@p_email))),
             @p_phone,
             @p_class_id,
-            @v_class_code,
             @p_date_of_birth,
             @p_gender
         );
 
         SET @v_student_id = SCOPE_IDENTITY();
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'students',
             'REGISTER_WITH_ACCOUNT',
             @v_student_id,
             NULL,
             CONCAT(N'student_code=', UPPER(LTRIM(RTRIM(@p_student_code))), N', user_id=', @v_user_id, N', class=', COALESCE(@v_class_code, N'NONE')),
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;
@@ -2233,7 +2472,6 @@ BEGIN
         THROW;
     END CATCH
 END;
-GO
 GO
 
 -- ============================================================================
@@ -2404,6 +2642,10 @@ GRANT SELECT ON dbo.fn_session_user TO role_teacher, role_student;
 GRANT SELECT ON dbo.v_visible_students TO role_teacher;
 GRANT SELECT ON dbo.v_visible_grades TO role_teacher;
 GRANT SELECT ON dbo.semesters TO role_teacher;
-DENY UPDATE, DELETE ON dbo.semesters TO role_admin;
+DENY INSERT, UPDATE, DELETE ON dbo.semesters TO role_admin;
+DENY INSERT, UPDATE, DELETE ON dbo.academic_years TO role_admin;
 GO
+
+GRANT SELECT ON dbo.v_registration TO role_student;
+GRANT EXECUTE ON dbo.sp_change_roster TO role_student;
 GO

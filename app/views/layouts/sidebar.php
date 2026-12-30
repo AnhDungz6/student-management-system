@@ -109,6 +109,9 @@ $portalLabel = match ($currentRole) {
             <a href="?controller=home" class="menu-link <?= $activeMenu === 'home' ? 'active' : '' ?>">
                 <i class="bi bi-grid"></i><span>Tổng quan học tập</span>
             </a>
+            <a href="?controller=assignment&amp;action=registration" class="menu-link <?= $activeMenu === 'registration' ? 'active' : '' ?>">
+                <i class="bi bi-journal-plus"></i><span>Đăng ký học phần</span>
+            </a>
             <a href="?controller=assignment" class="menu-link <?= $activeMenu === 'assignment' ? 'active' : '' ?>">
                 <i class="bi bi-journals"></i><span>Lớp học phần</span>
             </a>

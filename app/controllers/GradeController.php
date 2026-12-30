@@ -107,7 +107,7 @@ class GradeController
 
     public function createSemester()
     {
-        $code = trim($_POST['semester_code'] ?? '');
+        $code = trim($_POST['academic_year'] ?? '') . '-' . trim($_POST['term_no'] ?? '');
         try {
             (new GradeService())->createSemester($code, $_POST['start_date'] ?? '', $_POST['end_date'] ?? '');
             $_SESSION['flash_success'] = "Đã mở học kỳ {$code}.";

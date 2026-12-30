@@ -187,8 +187,8 @@ class ReportService
         if ($this->conn === null) {
             throw new RuntimeException('Không thể kết nối CSDL.');
         }
-        $stmt = $this->conn->prepare("DELETE a FROM dbo.teaching_assignments a JOIN dbo.semesters k
-            ON k.semester_code=a.semester WHERE a.id=:id AND a.section_id=:section AND k.status='open'");
+        $stmt = $this->conn->prepare("DELETE a FROM dbo.teaching_assignments a JOIN dbo.course_sections h ON h.id=a.section_id
+            JOIN dbo.semesters k ON k.id=h.semester_id WHERE a.id=:id AND a.section_id=:section AND k.status='open'");
         $stmt->execute([':id' => (int)$id, ':section' => $sectionId]);
         if (!$stmt->rowCount()) throw new InvalidArgumentException('Phân công không tồn tại hoặc học kỳ đã khóa.');
     }

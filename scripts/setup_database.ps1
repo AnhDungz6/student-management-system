@@ -144,20 +144,21 @@ if ($dbExists -eq 1) {
 
 $orderedScripts = @(
     @{ file = '01_CreateDatabase.sql';   label = 'Khoi tao Database StudyHub_HQTCSDL' },
-    @{ file = '02_CreateTables.sql';     label = 'Tao 10 bang & rang buoc' },
+    @{ file = '02_CreateTables.sql';     label = 'Tao 13 bang & rang buoc' },
     @{ file = '03_InsertData.sql';       label = 'Nap du lieu mau (neu bang dang trong)' },
-    @{ file = '03b_Sections.sql'; label = 'Lop hoc phan va danh sach hoc' },
+    @{ file = '03b_Sections.sql'; label = 'Chuan hoa nam hoc, lop hoc phan va diem' },
     @{ file = '04_Functions.sql';        label = 'Tao ham va cac view theo phien' },
     @{ file = '05_Views.sql';            label = 'Tao 5 Views' },
     @{ file = '06_StoredProcedures.sql'; label = 'Tao thu tuc nghiep vu' },
-    @{ file = '07_Triggers.sql';         label = 'Tao 10 Triggers da ban ghi' },
+    @{ file = '07_Triggers.sql';         label = 'Tao 11 Triggers da ban ghi' },
     @{ file = '08_Transactions.sql';     label = 'Tao 5 Transactions ACID' }
 )
 
 foreach ($step in $orderedScripts) {
-    if ($dbExists -eq 1 -and $step.file -eq '03_InsertData.sql') {
-        Write-Host "[INFO] Khong nap lai du lieu mau tren CSDL da co."
-        continue
+    if ($dbExists -eq 1 -and $step.file -eq '02_CreateTables.sql') {
+        # Thực hiện toàn bộ thay đổi lược đồ và kiểm tra dữ liệu trong cùng giao dịch.
+        & "$PSScriptRoot\upgrade_database.ps1" -Server $ServerName -SkipSecurity
+        break
     }
     $path = Join-Path $sqlDir $step.file
     & sqlcmd -S $ServerName -E -C -I -b -f 65001 -i $path > $null

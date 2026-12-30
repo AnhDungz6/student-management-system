@@ -86,7 +86,15 @@
                                         <td class="small fw-semibold"><?= htmlspecialchars($log['new_value'] ?? '—') ?></td>
                                         <td>
                                             <span class="fw-semibold"><?= htmlspecialchars($log['actor_name']) ?></span>
-                                            <small class="text-muted">(<?= htmlspecialchars($log['actor_role']) ?>)</small>
+                                            <small class="d-block text-muted">
+                                                <?php if ($log['user_id'] !== null): ?>
+                                                    <?= htmlspecialchars($log['changed_by']) ?>
+                                                    · ID <?= (int)$log['user_id'] ?>
+                                                    · <?= htmlspecialchars(['admin'=>'Giáo vụ khoa', 'teacher'=>'Giảng viên', 'student'=>'Sinh viên'][$log['actor_role']] ?? $log['actor_role']) ?>
+                                                <?php else: ?>
+                                                    <?= $log['actor_role'] === 'system' ? 'Hệ thống' : 'Không có tài khoản liên kết' ?>
+                                                <?php endif; ?>
+                                            </small>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

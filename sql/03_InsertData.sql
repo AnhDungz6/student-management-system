@@ -99,44 +99,44 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.students)
 BEGIN
     SET IDENTITY_INSERT dbo.students ON;
-    INSERT INTO dbo.students (id, user_id, student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender) VALUES
+    INSERT INTO dbo.students (id, user_id, student_code, full_name, email, phone, class_id, date_of_birth, gender) VALUES
     -- 5 sinh viên gốc (giữ nguyên ID 1..5 và lớp học)
-    (1,  4,    'SV001', N'Nguyễn Văn An',         N'an@studyhub.edu.vn',     '0901234567', 1, N'CNTT01', '2004-03-15', N'Nam'),
-    (2,  5,    'SV002', N'Trần Thị Bình',         N'binh@studyhub.edu.vn',   '0912345678', 1, N'CNTT01', '2004-07-22', N'Nữ'),
-    (3,  6,    'SV003', N'Lê Minh Cường',         N'cuong@studyhub.edu.vn',  '0923456789', 2, N'CNTT02', '2003-11-05', N'Nam'),
-    (4,  11,   'SV004', N'Phạm Gia Huy',          N'huy@studyhub.edu.vn',    '0934567890', 2, N'CNTT02', '2004-01-18', N'Nam'),
-    (5,  12,   'SV005', N'Đỗ Thu Trang',          N'trang@studyhub.edu.vn',  '0945678901', 3, N'HTTT01', '2004-09-10', N'Nữ'),
+    (1,  4,    'SV001', N'Nguyễn Văn An',         N'an@studyhub.edu.vn',     '0901234567', 1, '2004-03-15', N'Nam'),
+    (2,  5,    'SV002', N'Trần Thị Bình',         N'binh@studyhub.edu.vn',   '0912345678', 1, '2004-07-22', N'Nữ'),
+    (3,  6,    'SV003', N'Lê Minh Cường',         N'cuong@studyhub.edu.vn',  '0923456789', 2, '2003-11-05', N'Nam'),
+    (4,  11,   'SV004', N'Phạm Gia Huy',          N'huy@studyhub.edu.vn',    '0934567890', 2, '2004-01-18', N'Nam'),
+    (5,  12,   'SV005', N'Đỗ Thu Trang',          N'trang@studyhub.edu.vn',  '0945678901', 3, '2004-09-10', N'Nữ'),
     -- Lớp CNTT01 (thêm 4 SV -> tổng 6 SV)
-    (6,  13,   'SV006', N'Hoàng Hải Nam',         N'nam@studyhub.edu.vn',    '0956789012', 1, N'CNTT01', '2004-05-11', N'Nam'),
-    (7,  14,   'SV007', N'Vũ Khánh Linh',         N'linh@studyhub.edu.vn',   '0967890123', 1, N'CNTT01', '2004-08-29', N'Nữ'),
-    (8,  15,   'SV008', N'Đặng Quốc Khánh',       N'khanh@studyhub.edu.vn',  '0978901234', 1, N'CNTT01', '2003-12-03', N'Nam'),
-    (9,  16,   'SV009', N'Bùi Bảo Ngọc',          N'ngoc@studyhub.edu.vn',   '0989012345', 1, N'CNTT01', '2004-02-14', N'Nữ'),
+    (6,  13,   'SV006', N'Hoàng Hải Nam',         N'nam@studyhub.edu.vn',    '0956789012', 1, '2004-05-11', N'Nam'),
+    (7,  14,   'SV007', N'Vũ Khánh Linh',         N'linh@studyhub.edu.vn',   '0967890123', 1, '2004-08-29', N'Nữ'),
+    (8,  15,   'SV008', N'Đặng Quốc Khánh',       N'khanh@studyhub.edu.vn',  '0978901234', 1, '2003-12-03', N'Nam'),
+    (9,  16,   'SV009', N'Bùi Bảo Ngọc',          N'ngoc@studyhub.edu.vn',   '0989012345', 1, '2004-02-14', N'Nữ'),
     -- Lớp CNTT02 (thêm 3 SV -> tổng 5 SV)
-    (10, 17,   'SV010', N'Nguyễn Minh Đức',       N'duc@studyhub.edu.vn',    '0902345678', 2, N'CNTT02', '2004-04-20', N'Nam'),
-    (11, 18,   'SV011', N'Trần Thảo Vy',          N'vy@studyhub.edu.vn',     '0913456789', 2, N'CNTT02', '2004-10-08', N'Nữ'),
-    (12, 19,   'SV012', N'Phạm Anh Tuấn',         N'tuan@studyhub.edu.vn',   '0924567890', 2, N'CNTT02', '2003-09-25', N'Nam'),
+    (10, 17,   'SV010', N'Nguyễn Minh Đức',       N'duc@studyhub.edu.vn',    '0902345678', 2, '2004-04-20', N'Nam'),
+    (11, 18,   'SV011', N'Trần Thảo Vy',          N'vy@studyhub.edu.vn',     '0913456789', 2, '2004-10-08', N'Nữ'),
+    (12, 19,   'SV012', N'Phạm Anh Tuấn',         N'tuan@studyhub.edu.vn',   '0924567890', 2, '2003-09-25', N'Nam'),
     -- Lớp HTTT01 (thêm 4 SV -> tổng 5 SV)
-    (13, 20,   'SV013', N'Lê Phương Thảo',        N'thao@studyhub.edu.vn',   '0935678901', 3, N'HTTT01', '2004-06-12', N'Nữ'),
-    (14, 21,   'SV014', N'Võ Đăng Khoa',          N'khoa@studyhub.edu.vn',   '0946789012', 3, N'HTTT01', '2004-03-30', N'Nam'),
-    (15, 22,   'SV015', N'Ngô Lan Phương',        N'phuong@studyhub.edu.vn', '0957890123', 3, N'HTTT01', '2004-11-17', N'Nữ'),
-    (16, 23,   'SV016', N'Dương Minh Quân',       N'quan@studyhub.edu.vn',   '0968901234', 3, N'HTTT01', '2003-08-04', N'Nam'),
+    (13, 20,   'SV013', N'Lê Phương Thảo',        N'thao@studyhub.edu.vn',   '0935678901', 3, '2004-06-12', N'Nữ'),
+    (14, 21,   'SV014', N'Võ Đăng Khoa',          N'khoa@studyhub.edu.vn',   '0946789012', 3, '2004-03-30', N'Nam'),
+    (15, 22,   'SV015', N'Ngô Lan Phương',        N'phuong@studyhub.edu.vn', '0957890123', 3, '2004-11-17', N'Nữ'),
+    (16, 23,   'SV016', N'Dương Minh Quân',       N'quan@studyhub.edu.vn',   '0968901234', 3, '2003-08-04', N'Nam'),
     -- Lớp KTPM01 (5 SV)
-    (17, 24,   'SV017', N'Đinh Mai Chi',          N'chi@studyhub.edu.vn',    '0979012345', 4, N'KTPM01', '2004-01-27', N'Nữ'),
-    (18, 25,   'SV018', N'Lý Việt Hoàng',         N'hoang@studyhub.edu.vn',  '0980123456', 4, N'KTPM01', '2004-07-09', N'Nam'),
-    (19, 26,   'SV019', N'Trịnh Hải Yến',         N'yen@studyhub.edu.vn',    '0903456789', 4, N'KTPM01', '2004-05-23', N'Nữ'),
-    (20, 27,   'SV020', N'Phan Tiến Đạt',         N'dat@studyhub.edu.vn',    '0914567890', 4, N'KTPM01', '2003-10-14', N'Nam'),
-    (21, 28,   'SV021', N'Hồ Như Quỳnh',          N'quynh@studyhub.edu.vn',  '0925678901', 4, N'KTPM01', '2004-12-01', N'Nữ'),
+    (17, 24,   'SV017', N'Đinh Mai Chi',          N'chi@studyhub.edu.vn',    '0979012345', 4, '2004-01-27', N'Nữ'),
+    (18, 25,   'SV018', N'Lý Việt Hoàng',         N'hoang@studyhub.edu.vn',  '0980123456', 4, '2004-07-09', N'Nam'),
+    (19, 26,   'SV019', N'Trịnh Hải Yến',         N'yen@studyhub.edu.vn',    '0903456789', 4, '2004-05-23', N'Nữ'),
+    (20, 27,   'SV020', N'Phan Tiến Đạt',         N'dat@studyhub.edu.vn',    '0914567890', 4, '2003-10-14', N'Nam'),
+    (21, 28,   'SV021', N'Hồ Như Quỳnh',          N'quynh@studyhub.edu.vn',  '0925678901', 4, '2004-12-01', N'Nữ'),
     -- Lớp KHMT01 (5 SV)
-    (22, 29,   'SV022', N'Tạ Thanh Sơn',          N'son@studyhub.edu.vn',    '0936789012', 5, N'KHMT01', '2004-02-08', N'Nam'),
-    (23, 30,   'SV023', N'Chu Mỹ Hạnh',           N'hanh@studyhub.edu.vn',   '0947890123', 5, N'KHMT01', '2004-06-19', N'Nữ'),
-    (24, 31,   'SV024', N'Nguyễn Hoàng Long',     N'long@studyhub.edu.vn',   '0958901234', 5, N'KHMT01', '2004-04-02', N'Nam'),
-    (25, 32,   'SV025', N'Trần Thanh Tú',         N'tu@studyhub.edu.vn',     '0969012345', 5, N'KHMT01', '2004-08-15', N'Nam'),
-    (26, 33,   'SV026', N'Phạm Văn Đông',         N'dong@studyhub.edu.vn',   '0970123456', 5, N'KHMT01', '2004-09-28', N'Nam'),
+    (22, 29,   'SV022', N'Tạ Thanh Sơn',          N'son@studyhub.edu.vn',    '0936789012', 5, '2004-02-08', N'Nam'),
+    (23, 30,   'SV023', N'Chu Mỹ Hạnh',           N'hanh@studyhub.edu.vn',   '0947890123', 5, '2004-06-19', N'Nữ'),
+    (24, 31,   'SV024', N'Nguyễn Hoàng Long',     N'long@studyhub.edu.vn',   '0958901234', 5, '2004-04-02', N'Nam'),
+    (25, 32,   'SV025', N'Trần Thanh Tú',         N'tu@studyhub.edu.vn',     '0969012345', 5, '2004-08-15', N'Nam'),
+    (26, 33,   'SV026', N'Phạm Văn Đông',         N'dong@studyhub.edu.vn',   '0970123456', 5, '2004-09-28', N'Nam'),
     -- Lớp ATTT01 (4 SV chưa cấp tài khoản đăng nhập để demo đa dạng trạng thái)
-    (27, NULL, 'SV027', N'Lê Đình Thực',          N'thuc@studyhub.edu.vn',   '0981234567', 6, N'ATTT01', '2004-11-11', N'Nam'),
-    (28, NULL, 'SV028', N'Nguyễn Thị Thanh Tâm',  N'tam@studyhub.edu.vn',    '0904567890', 6, N'ATTT01', '2004-03-07', N'Nữ'),
-    (29, NULL, 'SV029', N'Vũ Trung Kiên',         N'kien@studyhub.edu.vn',   '0915678901', 6, N'ATTT01', '2003-07-21', N'Nam'),
-    (30, NULL, 'SV030', N'Đào Minh Nguyệt',       N'nguyet@studyhub.edu.vn', '0926789012', 6, N'ATTT01', '2004-10-30', N'Nữ');
+    (27, NULL, 'SV027', N'Lê Đình Thực',          N'thuc@studyhub.edu.vn',   '0981234567', 6, '2004-11-11', N'Nam'),
+    (28, NULL, 'SV028', N'Nguyễn Thị Thanh Tâm',  N'tam@studyhub.edu.vn',    '0904567890', 6, '2004-03-07', N'Nữ'),
+    (29, NULL, 'SV029', N'Vũ Trung Kiên',         N'kien@studyhub.edu.vn',   '0915678901', 6, '2003-07-21', N'Nam'),
+    (30, NULL, 'SV030', N'Đào Minh Nguyệt',       N'nguyet@studyhub.edu.vn', '0926789012', 6, '2004-10-30', N'Nữ');
     SET IDENTITY_INSERT dbo.students OFF;
 
     UPDATE c
@@ -164,10 +164,13 @@ BEGIN
 END
 GO
 
+-- Dữ liệu nguồn theo lớp hành chính chỉ tồn tại trong lúc nạp mẫu.
+CREATE TABLE #seed_assignments (id INT IDENTITY, teacher_id INT,subject_id INT,class_id INT,semester VARCHAR(20) COLLATE DATABASE_DEFAULT);
+CREATE TABLE #seed_grades (id INT IDENTITY, student_id INT,subject_id INT,semester VARCHAR(20) COLLATE DATABASE_DEFAULT,score DECIMAL(4,2),status VARCHAR(20),updated_at DATETIME2(0));
 -- 6. Bảng teaching_assignments (29 phân công trải đều 6 GV, 6 lớp, 3 học kỳ)
-IF NOT EXISTS (SELECT 1 FROM dbo.teaching_assignments)
+IF NOT EXISTS (SELECT 1 FROM #seed_assignments)
 BEGIN
-    INSERT INTO dbo.teaching_assignments (teacher_id, subject_id, class_id, semester) VALUES
+    INSERT INTO #seed_assignments (teacher_id, subject_id, class_id, semester) VALUES
     -- Học kỳ 2024-1 (6 phân công)
     (1, 6,  1, '2024-1'), -- GV Minh  | MH06 | CNTT01
     (3, 6,  2, '2024-1'), -- GV Hùng  | MH06 | CNTT02
@@ -204,9 +207,9 @@ END
 GO
 
 -- 7. Bảng grades (142 bản ghi điểm: 2024-1 & 2024-2 đã khóa; 2025-1 đang mở)
-IF NOT EXISTS (SELECT 1 FROM dbo.grades)
+IF NOT EXISTS (SELECT 1 FROM #seed_grades)
 BEGIN
-    INSERT INTO dbo.grades (student_id, subject_id, semester, score, status, updated_at) VALUES
+    INSERT INTO #seed_grades (student_id, subject_id, semester, score, status, updated_at) VALUES
     -- ========================================================================
     -- HỌC KỲ 2024-1 (30 bản ghi - Đã chốt sổ 'locked')
     -- ========================================================================
@@ -400,6 +403,9 @@ BEGIN
     ('grades',               'UPDATE',           77,   N'score=8.25; status=open',   N'score=8.50; status=open (SV001 - MH01)',                                             N'gv.minh@studyhub.edu.vn', DATEADD(DAY, -3,  SYSDATETIME())),
     ('grades',               'BATCH_IMPORT',     8,    NULL,                         N'subject_id=8; semester=2025-1; imported_rows=5 (KHMT01)',                            N'gv.thang@studyhub.edu.vn',DATEADD(DAY, -2,  SYSDATETIME())),
     ('users',                'CHANGE_PASSWORD',  4,    NULL,                         N'Sinh viên an@studyhub.edu.vn đã cập nhật mật khẩu cá nhân',                          N'an@studyhub.edu.vn',      DATEADD(HOUR, -6, SYSDATETIME()));
+    UPDATE a SET user_id=u.id
+    FROM dbo.audit_logs a JOIN dbo.users u ON u.email=a.changed_by
+    WHERE u.created_at<=a.changed_at;
 END
 GO
 
@@ -420,8 +426,8 @@ BEGIN TRY
     -- setup.bat cũng gọi file này trên CSDL cũ. Chỉ mở rộng đúng bộ mẫu gốc.
     IF (SELECT COUNT(*) FROM dbo.students) <> 30
        OR (SELECT COUNT(*) FROM dbo.classes WHERE class_code IN ('CNTT01','CNTT02','HTTT01','KTPM01','KHMT01','ATTT01')) <> 6
-       OR (SELECT COUNT(*) FROM dbo.teaching_assignments) <> 29
-       OR EXISTS (SELECT 1 FROM dbo.grades WHERE semester = '2025-1' AND status = 'locked')
+       OR (SELECT COUNT(*) FROM #seed_assignments) <> 29
+       OR EXISTS (SELECT 1 FROM #seed_grades WHERE semester = '2025-1' AND status = 'locked')
     BEGIN
         COMMIT;
         PRINT N'Bỏ qua phần mở rộng do dữ liệu khác bộ mẫu 30 sinh viên hoặc học kỳ đã khóa.';
@@ -601,10 +607,10 @@ BEGIN TRY
     )
         THROW 51002, N'Thiếu lớp mẫu hoặc lớp đã hết chỗ. Kiểm tra bộ dữ liệu gốc.', 1;
 
-    INSERT dbo.students (user_id, student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
+    INSERT dbo.students (user_id, student_code, full_name, email, phone, class_id, date_of_birth, gender)
     SELECT u.id, i.code, i.full_name, i.email,
            '09' + RIGHT('00000000' + CONVERT(VARCHAR(8), 10000000 + i.n * 172391), 8),
-           c.id, c.class_code, DATEADD(DAY, (i.n * 137) % 731, CONVERT(DATE,'20030101')), i.gender
+           c.id, DATEADD(DAY, (i.n * 137) % 731, CONVERT(DATE,'20030101')), i.gender
     FROM @students i JOIN dbo.users u ON u.email = i.email
     JOIN dbo.classes c ON c.class_code = i.class_code;
 
@@ -626,7 +632,7 @@ BEGIN TRY
         ('MH19', N'Học máy', 4),
         ('MH20', N'An toàn mạng', 3);
 
-    INSERT dbo.teaching_assignments (teacher_id, subject_id, class_id, semester)
+    INSERT #seed_assignments (teacher_id, subject_id, class_id, semester)
     SELECT t.id, m.id, c.id, a.semester
     FROM (VALUES
         ('CNTT03', '2024-1', 'MH06', 'GV003'),
@@ -681,10 +687,10 @@ BEGIN TRY
     -- Giữ MH10 trống để minh họa xóa môn. Các kỳ cũ là dữ liệu lịch sử đã khóa.
     ;WITH courses AS (
         SELECT DISTINCT a.class_id, a.subject_id, a.semester, m.code
-        FROM dbo.teaching_assignments a JOIN dbo.subjects m ON m.id = a.subject_id
+        FROM #seed_assignments a JOIN dbo.subjects m ON m.id = a.subject_id
         WHERE a.semester IN ('2024-1','2024-2','2025-1') AND m.code <> 'MH10'
     )
-    INSERT dbo.grades (student_id, subject_id, semester, score, status, updated_at)
+    INSERT #seed_grades (student_id, subject_id, semester, score, status, updated_at)
     SELECT s.id, a.subject_id, a.semester,
            CASE WHEN points > 100 THEN 10.0 ELSE points / 10.0 END,
            CASE WHEN a.semester = '2025-1' THEN 'open' ELSE 'locked' END,
@@ -705,15 +711,49 @@ BEGIN TRY
            CONCAT(N'Lớp ', i.class_code, N' • Học kỳ ', g.semester, N' • ', COUNT(*), N' điểm mẫu'),
            N'studyhub-seed', @now
     FROM @students i JOIN dbo.students s ON s.student_code = i.code
-    JOIN dbo.grades g ON g.student_id = s.id
+    JOIN #seed_grades g ON g.student_id = s.id
     GROUP BY i.class_code, g.semester;
 
     INSERT dbo.audit_logs (table_name, action, new_value, changed_by, changed_at)
     VALUES ('system','SEED_150',N'Đã thêm 120 sinh viên, 6 giảng viên, 6 lớp, 10 môn và 42 phân công.',N'studyhub-seed',@now);
+    IF EXISTS (SELECT 1 FROM dbo.course_sections) OR EXISTS (SELECT 1 FROM dbo.semesters)
+        THROW 51004, N'Chỉ nạp mẫu trên cơ sở dữ liệu mới.', 1;
+    INSERT dbo.academic_years(id) VALUES (2024),(2025);
+    INSERT dbo.semesters(academic_year_id,term_no,semester_name,status)
+    VALUES (2024,1,N'Học kỳ 1 năm học 2024-2025','locked'),
+           (2024,2,N'Học kỳ 2 năm học 2024-2025','locked'),
+           (2025,1,N'Học kỳ 1 năm học 2025-2026','open');
+
+    SELECT DISTINCT subject_id,semester,class_id INTO #groups FROM #seed_assignments
+    UNION SELECT g.subject_id,g.semester,s.class_id FROM #seed_grades g JOIN dbo.students s ON s.id=g.student_id;
+
+    INSERT dbo.course_sections(section_code,subject_id,semester_id,capacity)
+    SELECT CONCAT('HP',x.subject_id,'-',x.semester,'-',x.class_id),x.subject_id,k.id,c.max_students
+    FROM #groups x JOIN dbo.classes c ON c.id=x.class_id JOIN dbo.semesters k ON k.semester_code=x.semester;
+
+    INSERT dbo.teaching_assignments(teacher_id,section_id)
+    SELECT a.teacher_id,h.id FROM #seed_assignments a
+    JOIN dbo.course_sections h ON h.section_code=CONCAT('HP',a.subject_id,'-',a.semester,'-',a.class_id)
+    ORDER BY a.id;
+
+    INSERT dbo.enrollments(section_id,student_id)
+    SELECT h.id,s.id FROM #groups x JOIN dbo.students s ON s.class_id=x.class_id
+    JOIN dbo.course_sections h ON h.section_code=CONCAT('HP',x.subject_id,'-',x.semester,'-',x.class_id)
+    WHERE EXISTS (SELECT 1 FROM dbo.teaching_assignments a WHERE a.section_id=h.id)
+       OR EXISTS (SELECT 1 FROM #seed_grades g WHERE g.student_id=s.id AND g.subject_id=x.subject_id AND g.semester=x.semester);
+    INSERT dbo.grades(enrollment_id,score,status,updated_at)
+    SELECT e.id,g.score,g.status,g.updated_at
+    FROM #seed_grades g JOIN dbo.enrollments e ON e.student_id=g.student_id
+    JOIN dbo.course_sections h ON h.id=e.section_id AND h.subject_id=g.subject_id
+    JOIN dbo.semesters k ON k.id=h.semester_id AND k.semester_code=g.semester
+    ORDER BY g.id;
+    IF @@ROWCOUNT<>(SELECT COUNT(*) FROM #seed_grades) THROW 51005,N'Thiếu điểm mẫu.',1;
     COMMIT;
 END TRY
 BEGIN CATCH
     IF XACT_STATE() <> 0 ROLLBACK;
     THROW;
 END CATCH;
+GO
+DROP TABLE IF EXISTS #groups, #seed_grades, #seed_assignments;
 GO

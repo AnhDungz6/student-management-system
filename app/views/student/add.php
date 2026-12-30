@@ -243,7 +243,7 @@
 
                         <!-- Lop -->
                         <div class="form-group-custom">
-                            <label for="class_name" class="form-label-custom">
+                            <label for="class_id" class="form-label-custom">
                                 Lớp <span class="text-danger">*</span>
                             </label>
 
@@ -252,13 +252,14 @@
                                     <i class="bi bi-building"></i>
                                 </span>
 
-                                <input type="text"
-                                    class="form-input-custom"
-                                    id="class_name"
-                                    name="class_name"
-                                    placeholder="Ví dụ: 66HTTT1"
-                                    maxlength="50"
-                                    required>
+                                <select class="form-input-custom" id="class_id" name="class_id" required>
+                                    <option value="">Chọn lớp hành chính</option>
+                                    <?php foreach ($classes as $c): ?>
+                                        <option value="<?= (int)$c['id'] ?>">
+                                            <?= htmlspecialchars($c['class_code'] . ' — ' . $c['class_name']) ?>
+                                        </option>
+                                    <?php endforeach ?>
+                                </select>
                             </div>
                         </div>
 

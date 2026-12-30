@@ -1,6 +1,6 @@
 -- ============================================================================
 -- 07_Triggers.sql
--- 10 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
+-- 11 Triggers xử lý theo tập bản ghi (set-based, hỗ trợ thao tác nhiều dòng)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -102,7 +102,9 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM deleted d
-        INNER JOIN dbo.grades g ON g.subject_id = d.id
+        JOIN dbo.course_sections h ON h.subject_id=d.id
+        JOIN dbo.enrollments e ON e.section_id=h.id
+        JOIN dbo.grades g ON g.enrollment_id=e.id
     )
     BEGIN
         THROW 50020, N'Không thể xóa môn học vì đã có sinh viên được ghi nhận điểm!', 1;
@@ -130,18 +132,19 @@ BEGIN
         FROM deleted d
         INNER JOIN inserted i ON i.id = d.id
         WHERE d.status='locked' OR EXISTS (
-            SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
-            WHERE h.semester_code IN (d.semester,i.semester) AND h.status='locked'
+            SELECT 1 FROM dbo.semesters k WITH(HOLDLOCK)
+            JOIN dbo.course_sections h ON h.semester_id=k.id
+            JOIN dbo.enrollments e ON e.section_id=h.id
+            WHERE e.id IN (d.enrollment_id,i.enrollment_id) AND k.status='locked'
         )
     )
         THROW 50022, N'Bản ghi điểm đã bị khóa (locked), không thể chỉnh sửa!', 1;
 
+    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.id=i.id WHERE i.enrollment_id<>d.enrollment_id)
+        THROW 50070, N'Không thể chuyển điểm sang lượt học khác.',1;
+
     UPDATE g
-    SET
-        g.student_id = i.student_id,
-        g.subject_id = i.subject_id,
-        g.semester   = i.semester,
-        g.score      = i.score,
+    SET g.score      = i.score,
         g.status     = i.status,
         g.updated_at = SYSDATETIME()
     FROM dbo.grades g
@@ -156,9 +159,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
     IF EXISTS (SELECT 1 FROM deleted WHERE status='locked') OR EXISTS (
-        SELECT 1 FROM dbo.semesters h WITH (HOLDLOCK)
-        WHERE h.status='locked' AND (EXISTS (SELECT 1 FROM inserted i WHERE i.semester=h.semester_code)
-                                 OR EXISTS (SELECT 1 FROM deleted d WHERE d.semester=h.semester_code))
+        SELECT 1 FROM dbo.semesters k WITH(HOLDLOCK)
+        JOIN dbo.course_sections h ON h.semester_id=k.id
+        JOIN dbo.enrollments e ON e.section_id=h.id
+        JOIN (SELECT enrollment_id FROM inserted UNION SELECT enrollment_id FROM deleted) t ON t.enrollment_id=e.id
+        WHERE k.status='locked'
     )
         THROW 50053, N'Không thể thêm hoặc xóa điểm của học kỳ đã khóa!', 1;
 END;
@@ -172,19 +177,17 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @v_actor NVARCHAR(100) = COALESCE(
-        (SELECT email FROM dbo.fn_session_user()),
-        ORIGINAL_LOGIN()
-    );
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = ORIGINAL_LOGIN();
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
-    INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+    INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
     SELECT
         'grades',
         'UPDATE_GRADE',
         i.id,
         CONCAT(N'score=', CAST(d.score AS NVARCHAR(10)), N', status=', d.status),
         CONCAT(N'score=', CAST(i.score AS NVARCHAR(10)), N', status=', i.status),
-        @v_actor
+        @v_actor_id, @v_actor
     FROM inserted i
     INNER JOIN deleted d ON d.id = i.id
     WHERE i.score <> d.score OR i.status <> d.status;
@@ -226,11 +229,17 @@ BEGIN
     SET NOCOUNT ON;
     IF EXISTS (
         SELECT 1 FROM dbo.semesters k WITH (HOLDLOCK)
-        JOIN (SELECT semester FROM inserted UNION SELECT semester FROM deleted) t
-          ON t.semester = k.semester_code
+        JOIN (SELECT semester_id FROM inserted UNION SELECT semester_id FROM deleted) t ON t.semester_id=k.id
         WHERE k.status = 'locked'
     )
         THROW 50066, N'Không thể thay đổi lớp học phần của học kỳ đã khóa.', 1;
+    IF EXISTS(SELECT 1 FROM inserted i JOIN deleted d ON d.id=i.id
+              WHERE (i.semester_id<>d.semester_id OR i.subject_id<>d.subject_id)
+                AND (EXISTS(SELECT 1 FROM dbo.enrollments e WITH(HOLDLOCK) WHERE e.section_id=i.id)
+                  OR EXISTS(SELECT 1 FROM dbo.teaching_assignments a WITH(HOLDLOCK) WHERE a.section_id=i.id)))
+        THROW 50071,N'Lớp đã phân công hoặc có sinh viên không thể đổi môn hay học kỳ.',1;
+    IF EXISTS(SELECT 1 FROM inserted i WHERE i.capacity<(SELECT COUNT(*) FROM dbo.enrollments e WITH(HOLDLOCK) WHERE e.section_id=i.id))
+        THROW 50064,N'Sức chứa nhỏ hơn sĩ số hiện tại.',1;
 END;
 GO
 
@@ -243,10 +252,34 @@ BEGIN
     SET NOCOUNT ON;
     IF EXISTS (
         SELECT 1 FROM dbo.semesters k WITH (HOLDLOCK)
-        JOIN (SELECT semester FROM inserted UNION SELECT semester FROM deleted) t
-          ON t.semester = k.semester_code
+        JOIN dbo.course_sections h ON h.semester_id=k.id
+        JOIN (SELECT section_id FROM inserted UNION SELECT section_id FROM deleted) t ON t.section_id=h.id
         WHERE k.status = 'locked'
     )
         THROW 50067, N'Không thể thay đổi phân công giảng dạy của học kỳ đã khóa.', 1;
+END;
+GO
+
+-- Bảo vệ cả thao tác trực tiếp nhiều dòng, kể cả khi hai lớp cùng môn thuộc cùng kỳ.
+CREATE OR ALTER TRIGGER dbo.trg_enrollments_guard
+ON dbo.enrollments AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.id=i.id
+               WHERE i.student_id<>d.student_id OR i.section_id<>d.section_id)
+        THROW 50070,N'Không thể đổi sinh viên hay lớp của lượt học hiện có.',1;
+    IF EXISTS (SELECT 1 FROM (SELECT section_id FROM inserted UNION SELECT section_id FROM deleted) t
+               JOIN dbo.course_sections h WITH(UPDLOCK,HOLDLOCK) ON h.id=t.section_id
+               JOIN dbo.semesters k WITH(HOLDLOCK) ON k.id=h.semester_id WHERE k.status='locked')
+        THROW 50051,N'Học kỳ đã khóa.',1;
+    IF EXISTS (SELECT 1 FROM dbo.enrollments e WITH(UPDLOCK,HOLDLOCK)
+               JOIN dbo.course_sections h ON h.id=e.section_id
+               WHERE e.student_id IN (SELECT student_id FROM inserted)
+               GROUP BY e.student_id,h.subject_id,h.semester_id HAVING COUNT(*)>1)
+        THROW 50063,N'Sinh viên đã học môn này trong kỳ.',1;
+    IF EXISTS (SELECT 1 FROM dbo.course_sections h JOIN dbo.enrollments e WITH(UPDLOCK,HOLDLOCK) ON e.section_id=h.id
+               WHERE h.id IN (SELECT section_id FROM inserted) GROUP BY h.id,h.capacity HAVING COUNT(*)>h.capacity)
+        THROW 50064,N'Lớp học phần đã đủ sĩ số.',1;
 END;
 GO

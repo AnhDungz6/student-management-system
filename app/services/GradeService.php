@@ -56,8 +56,8 @@ class GradeService
             $params[':tid'] = (int)$teacherId;
         }
         if (!empty($className)) {
-            $where[]               = "v.section_code = :class_name";
-            $params[':class_name'] = $className;
+            $where[]               = "v.section_code = :section_code";
+            $params[':section_code'] = $className;
         }
         if (!empty($subjectId)) {
             $where[]               = "v.subject_id = :subject_id";
@@ -99,15 +99,16 @@ class GradeService
 
     public function createSemester($code, $start, $end)
     {
-        if (!preg_match('/^[0-9]{4}-[1-9]$/D', $code)) {
-            throw new InvalidArgumentException('Mã học kỳ phải có dạng năm-kỳ, ví dụ 2025-2.');
+        if (!preg_match('/^[1-9][0-9]{3}-[123]$/D', $code)) {
+            throw new InvalidArgumentException('Chọn năm bắt đầu và học kỳ 1, 2 hoặc hè.');
         }
         if ($start && $end && $start > $end) {
             throw new InvalidArgumentException('Ngày kết thúc phải từ ngày bắt đầu trở đi.');
         }
-        $stmt = $this->conn->prepare("INSERT dbo.semesters (semester_code,semester_name,start_date,end_date)
-                                     VALUES (:code,:name,:start,:end)");
-        $stmt->execute([':code'=>$code, ':name'=>'Học kỳ '.$code, ':start'=>$start ?: null, ':end'=>$end ?: null]);
+        [$year, $term] = explode('-', $code);
+        $stmt = $this->conn->prepare("EXEC dbo.sp_create_semester ?,?,?,?");
+        $stmt->execute([(int)$year, (int)$term, $start ?: null, $end ?: null]);
+        $stmt->closeCursor();
     }
 
     public function getAllClasses($role = 'admin', $teacherId = null)
@@ -180,7 +181,11 @@ class GradeService
             throw new RuntimeException('Không thể kết nối cơ sở dữ liệu để kiểm tra mã sinh viên.');
         }
 
-        $stmt = $this->conn->prepare("SELECT id, student_code, full_name AS student_name, COALESCE(class_name, N'') AS student_class, class_id FROM dbo.v_visible_students WHERE student_code = :student_code");
+        $stmt = $this->conn->prepare("SELECT s.id, s.student_code, s.full_name AS student_name,
+                   COALESCE(c.class_code, N'') AS student_class, s.class_id
+            FROM dbo.v_visible_students s
+            LEFT JOIN dbo.classes c ON c.id = s.class_id
+            WHERE s.student_code = :student_code");
         $stmt->execute([':student_code' => strtoupper(trim($studentCode))]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }

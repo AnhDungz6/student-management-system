@@ -189,7 +189,7 @@
                         <div class="info-row">
                             <span class="info-label">Lớp:</span>
                             <span class="badge-class">
-                                <?= htmlspecialchars($student->getClassName() ?? '') ?>
+                                <?= htmlspecialchars($student->getClassCode() ?? '') ?>
                             </span>
                         </div>
 

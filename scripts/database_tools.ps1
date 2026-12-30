@@ -1,4 +1,4 @@
-# Build SQL batches only from the versioned StudyHub scripts.
+﻿# Build SQL batches only from the versioned StudyHub scripts.
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 
@@ -13,11 +13,12 @@ function Invoke-StudyHubSql([string]$Server, [string]$Database, [string]$Sql) {
     }
 }
 
-function Get-StudyHubSchema([string]$Database, [switch]$Seed) {
+function Get-StudyHubSchema([string]$Database, [switch]$Seed, [switch]$SkipSecurity) {
     $scripts = @('02_CreateTables.sql')
     if ($Seed) { $scripts += '03_InsertData.sql' }
     $scripts += '03b_Sections.sql'
-    $scripts += 4..9 | ForEach-Object { (Get-Item (Join-Path $project ('sql\{0:00}_*.sql' -f $_))).Name }
+    $last = if ($SkipSecurity) { 8 } else { 9 }
+    $scripts += 4..$last | ForEach-Object { (Get-Item (Join-Path $project ('sql\{0:00}_*.sql' -f $_))).Name }
     $batches = foreach ($name in $scripts) {
         $file = Get-Item (Join-Path $project "sql\$name")
         $source = [IO.File]::ReadAllText($file.FullName)

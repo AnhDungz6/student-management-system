@@ -10,8 +10,11 @@ class AssignmentController
         $role = $_SESSION['user_role'];
         $admin = $role === 'admin';
         $service = new SectionService();
+        $register = $role === 'student' && ($_GET['action'] ?? '') === 'registration';
+        $catalog = $register ? $service->catalog() : [];
+        $windows = $admin ? $service->registrationTerms() : [];
         $sections = $service->all();
-        $current = $service->find((int)($_GET['section'] ?? 0));
+        $current = $role === 'student' ? null : $service->find((int)($_GET['section'] ?? 0));
         $id = (int)($current['id'] ?? 0);
         $canEdit = $admin && $current && $current['status'] === 'open';
         $roster = $id && $role !== 'student' ? $service->roster($id) : [];
@@ -34,13 +37,21 @@ class AssignmentController
 
     public function change($action)
     {
-        if ($_SESSION['user_role'] !== 'admin' || empty($_SESSION['section_csrf']) ||
+        $self = in_array($action, ['register','cancel'], true);
+        if ($_SESSION['user_role'] !== ($self ? 'student' : 'admin') || empty($_SESSION['section_csrf']) ||
             !hash_equals($_SESSION['section_csrf'], (string)($_POST['csrf'] ?? ''))) denyAccess();
 
         $id = (int)($_POST['section_id'] ?? 0);
         $service = new SectionService();
         try {
-            if ($action === 'create') {
+            if ($self) {
+                $service->registerSelf($id, $action === 'cancel');
+                $message = $action === 'cancel' ? 'Đã hủy đăng ký lớp học phần.' : 'Đăng ký lớp học phần thành công.';
+            } elseif ($action === 'window') {
+                $service->setRegistration((int)($_POST['term'] ?? 0), ($_POST['enabled'] ?? '') === '1');
+                $message = 'Đã cập nhật đợt đăng ký.';
+                $id = 0;
+            } elseif ($action === 'create') {
                 $id = $service->create($_POST['code'] ?? '', (int)($_POST['subject_id'] ?? 0),
                     trim($_POST['semester'] ?? ''), (int)($_POST['capacity'] ?? 0));
                 $message = 'Đã mở lớp học phần. Bạn có thể phân công giảng viên và xếp sinh viên vào lớp.';
@@ -71,7 +82,7 @@ class AssignmentController
             $_SESSION['flash_error'] = in_array((int)($e->errorInfo[1] ?? 0),[2601,2627])
                 ? 'Mã lớp hoặc phân công đã tồn tại.' : DbConnection::cleanSqlMessage($e);
         }
-        header('Location: ?controller=assignment&section='.$id);
+        header('Location: ?controller=assignment'.($self ? '&action=registration' : '&section='.$id));
         exit;
     }
 }

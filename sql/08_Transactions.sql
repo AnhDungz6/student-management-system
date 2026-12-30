@@ -21,14 +21,16 @@ BEGIN
     DECLARE @v_new_class_code NVARCHAR(50) = NULL;
     DECLARE @v_cur_students   INT          = 0;
     DECLARE @v_max_students   INT          = 0;
-    DECLARE @v_actor          NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     BEGIN TRY
         BEGIN TRANSACTION;
 
-        SELECT @v_old_class_id = class_id, @v_old_class_code = class_name
-        FROM dbo.students WITH (UPDLOCK, ROWLOCK)
-        WHERE id = @p_student_id;
+        SELECT @v_old_class_id = s.class_id, @v_old_class_code = c.class_code
+        FROM dbo.students s WITH (UPDLOCK, ROWLOCK)
+        LEFT JOIN dbo.classes c ON c.id = s.class_id
+        WHERE s.id = @p_student_id;
 
         IF @@ROWCOUNT = 0
             THROW 50030, N'Không tìm thấy sinh viên cần chuyển lớp!', 1;
@@ -50,17 +52,17 @@ BEGIN
             THROW 50033, N'Lớp đích đã đạt sĩ số tối đa, không thể chuyển lớp!', 1;
 
         UPDATE dbo.students
-        SET class_id = @p_new_class_id, class_name = @v_new_class_code
+        SET class_id = @p_new_class_id
         WHERE id = @p_student_id;
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'students',
             'TRANSFER_CLASS',
             @p_student_id,
             N'class=' + COALESCE(@v_old_class_code, N'NONE'),
             N'class=' + @v_new_class_code,
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;
@@ -84,7 +86,8 @@ BEGIN
 
     DECLARE @v_code  VARCHAR(50)   = NULL;
     DECLARE @v_name  NVARCHAR(100) = NULL;
-    DECLARE @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -96,16 +99,16 @@ BEGIN
         IF @v_code IS NULL
             THROW 50034, N'Không tìm thấy môn học cần xóa!', 1;
 
-        IF EXISTS (SELECT 1 FROM dbo.grades WHERE subject_id=@p_subject_id)
+        IF EXISTS (SELECT 1 FROM dbo.grades g JOIN dbo.enrollments e ON e.id=g.enrollment_id JOIN dbo.course_sections h ON h.id=e.section_id WHERE h.subject_id=@p_subject_id)
             THROW 50020,N'Môn học đã có điểm.',1;
-        IF EXISTS (SELECT 1 FROM dbo.enrollments WHERE subject_id=@p_subject_id)
+        IF EXISTS (SELECT 1 FROM dbo.enrollments e JOIN dbo.course_sections h ON h.id=e.section_id WHERE h.subject_id=@p_subject_id)
             THROW 50065,N'Môn học đang có sinh viên tham gia.',1;
-        DELETE FROM dbo.teaching_assignments WHERE subject_id = @p_subject_id;
+        DELETE a FROM dbo.teaching_assignments a JOIN dbo.course_sections h ON h.id=a.section_id WHERE h.subject_id=@p_subject_id;
         DELETE FROM dbo.course_sections WHERE subject_id=@p_subject_id;
         DELETE FROM dbo.subjects             WHERE id = @p_subject_id;
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
-        VALUES ('subjects', 'DELETE_SUBJECT', @p_subject_id, @v_code + N' - ' + @v_name, N'DELETED', @v_actor);
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
+        VALUES ('subjects', 'DELETE_SUBJECT', @p_subject_id, @v_code + N' - ' + @v_name, N'DELETED', @v_actor_id, @v_actor);
 
         COMMIT TRANSACTION;
     END TRY
@@ -141,7 +144,8 @@ BEGIN
     DECLARE @v_student_id INT;
     DECLARE @v_row_section_id INT;
     DECLARE @v_count      INT = 0;
-    DECLARE @v_actor      NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     -- Không chấp nhận vai trò hoặc mã giảng viên tự khai qua tham số.
     IF USER_NAME() <> N'dbo' AND NOT EXISTS (
@@ -153,7 +157,6 @@ BEGIN
         THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
 
-    SELECT @v_actor=email FROM dbo.fn_session_user();
     IF @p_actor_role NOT IN ('admin', 'teacher')
         THROW 50035, N'Tài khoản không có quyền nhập điểm hàng loạt!', 1;
 
@@ -205,8 +208,9 @@ BEGIN
                 -- Web cố định một lớp. Khi bỏ trống lớp trên SSMS, tra lại theo từng sinh viên.
                 SET @v_row_section_id = @p_section_id;
                 IF @v_row_section_id IS NULL
-                    SELECT @v_row_section_id=section_id FROM dbo.enrollments WITH(HOLDLOCK)
-                    WHERE student_id=@v_student_id AND subject_id=@p_subject_id AND semester=@p_semester;
+                    SELECT @v_row_section_id=e.section_id FROM dbo.enrollments e WITH(HOLDLOCK)
+                    JOIN dbo.course_sections h ON h.id=e.section_id JOIN dbo.semesters k ON k.id=h.semester_id
+                    WHERE e.student_id=@v_student_id AND h.subject_id=@p_subject_id AND k.semester_code=@p_semester;
 
                 EXEC dbo.sp_upsert_grade @v_student_id,@p_subject_id,@p_semester,@v_score,
                                          @p_actor_role,@p_teacher_id,@v_row_section_id;
@@ -214,14 +218,14 @@ BEGIN
             END
         END
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'grades',
             'BATCH_IMPORT',
             @p_subject_id,
             NULL,
             CONCAT(N'Imported ', @v_count, N' grades for semester ', @p_semester),
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;
@@ -244,7 +248,8 @@ BEGIN
     SET XACT_ABORT ON;
 
     DECLARE @v_affected INT = 0;
-    DECLARE @v_actor    NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     IF @p_semester IS NULL OR LTRIM(RTRIM(@p_semester)) = ''
         THROW 50041, N'Vui lòng chọn học kỳ cần chốt điểm!', 1;
@@ -258,28 +263,25 @@ BEGIN
                        WHERE semester_code=@p_semester AND status='open')
             THROW 50051, N'Học kỳ không tồn tại hoặc đã khóa.', 1;
 
-        SELECT @v_affected = COUNT(*)
-        FROM dbo.grades WITH (UPDLOCK)
-        WHERE semester = @p_semester AND status = 'open';
-
+        UPDATE g SET status = 'locked', updated_at = SYSDATETIME()
+        FROM dbo.grades g JOIN dbo.enrollments e ON e.id=g.enrollment_id
+        JOIN dbo.course_sections h ON h.id=e.section_id JOIN dbo.semesters k ON k.id=h.semester_id
+        WHERE k.semester_code=@p_semester AND g.status='open';
+        SET @v_affected=@@ROWCOUNT;
         IF @v_affected = 0
             THROW 50042, N'Không có bản ghi điểm nào đang mở trong học kỳ này để khóa!', 1;
 
-        UPDATE dbo.grades
-        SET status = 'locked', updated_at = SYSDATETIME()
-        WHERE semester = @p_semester AND status = 'open';
-
-        UPDATE dbo.semesters SET status='locked', locked_at=SYSDATETIME(), locked_by=@v_actor
+        UPDATE dbo.semesters SET status='locked', registration_open=0, locked_at=SYSDATETIME(), locked_by=@v_actor
         WHERE semester_code=@p_semester;
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'grades',
             'LOCK_SEMESTER',
             NULL,
             CONCAT(N'semester=', @p_semester, N', open_count=', @v_affected),
             N'status=locked',
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;
@@ -313,7 +315,8 @@ BEGIN
     DECLARE @v_class_code   NVARCHAR(50)  = NULL;
     DECLARE @v_cur_students INT           = 0;
     DECLARE @v_max_students INT           = 0;
-    DECLARE @v_actor        NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    DECLARE @v_actor_id INT, @v_actor NVARCHAR(100) = COALESCE(NULLIF(@p_changed_by, N''), ORIGINAL_LOGIN());
+    SELECT @v_actor_id=user_id, @v_actor=email FROM dbo.fn_session_user();
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -343,7 +346,7 @@ BEGIN
 
         SET @v_user_id = SCOPE_IDENTITY();
 
-        INSERT INTO dbo.students (user_id, student_code, full_name, email, phone, class_id, class_name, date_of_birth, gender)
+        INSERT INTO dbo.students (user_id, student_code, full_name, email, phone, class_id, date_of_birth, gender)
         VALUES (
             @v_user_id,
             UPPER(LTRIM(RTRIM(@p_student_code))),
@@ -351,21 +354,20 @@ BEGIN
             LOWER(LTRIM(RTRIM(@p_email))),
             @p_phone,
             @p_class_id,
-            @v_class_code,
             @p_date_of_birth,
             @p_gender
         );
 
         SET @v_student_id = SCOPE_IDENTITY();
 
-        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, changed_by)
+        INSERT INTO dbo.audit_logs (table_name, action, record_id, old_value, new_value, user_id, changed_by)
         VALUES (
             'students',
             'REGISTER_WITH_ACCOUNT',
             @v_student_id,
             NULL,
             CONCAT(N'student_code=', UPPER(LTRIM(RTRIM(@p_student_code))), N', user_id=', @v_user_id, N', class=', COALESCE(@v_class_code, N'NONE')),
-            @v_actor
+            @v_actor_id, @v_actor
         );
 
         COMMIT TRANSACTION;

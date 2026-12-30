@@ -23,9 +23,10 @@ class StudentController
                 $row['full_name'],
                 $row['email'],
                 $row['phone'],
-                $row['class_code'] ?? '',
+                $row['class_id'],
                 $row['date_of_birth'],
-                $row['gender']
+                $row['gender'],
+                $row['class_code'] ?? null
             );
         }
 
@@ -78,6 +79,7 @@ class StudentController
 
     public function add()
     {
+        $classes = (new StudentService())->getAllClasses();
         include_once APP_ROOT . '/app/views/student/add.php';
     }
 
@@ -87,7 +89,7 @@ class StudentController
         $full_name     = trim($_POST['full_name'] ?? '');
         $email         = trim($_POST['email'] ?? '');
         $phone         = trim($_POST['phone'] ?? '');
-        $class_name    = trim($_POST['class_name'] ?? '');
+        $classId       = (int)($_POST['class_id'] ?? 0);
         $date_of_birth = trim($_POST['date_of_birth'] ?? '');
         $gender        = trim($_POST['gender'] ?? '');
 
@@ -98,12 +100,18 @@ class StudentController
 
         $studentService = new StudentService();
 
+        if (!in_array($classId, array_map('intval', array_column($studentService->getAllClasses(), 'id')), true)) {
+            $_SESSION['flash_error'] = 'Vui lòng chọn lớp hành chính có trong danh sách.';
+            header('Location: ?controller=student&action=index');
+            exit;
+        }
+
         if ($studentService->studentCodeExists($student_code)) {
             echo '<script>alert("Mã sinh viên đã tồn tại!"); history.back();</script>';
             exit;
         }
 
-        $student = new Student(null, $student_code, $full_name, $email, $phone, $class_name, $date_of_birth, $gender);
+        $student = new Student(null, $student_code, $full_name, $email, $phone, $classId, $date_of_birth, $gender);
         $studentService->addStudent($student);
 
         header('Location: ?controller=student&action=index');
@@ -125,6 +133,7 @@ class StudentController
             return;
         }
 
+        $classes = $studentService->getAllClasses();
         include APP_ROOT . '/app/views/student/edit.php';
     }
 
@@ -134,7 +143,7 @@ class StudentController
         $full_name     = trim($_POST['full_name'] ?? '');
         $email         = trim($_POST['email'] ?? '');
         $phone         = trim($_POST['phone'] ?? '');
-        $class_name    = trim($_POST['class_name'] ?? '');
+        $classId       = (int)($_POST['class_id'] ?? 0);
         $date_of_birth = trim($_POST['date_of_birth'] ?? '');
         $gender        = trim($_POST['gender'] ?? '');
 
@@ -145,12 +154,18 @@ class StudentController
 
         $studentService = new StudentService();
 
+        if (!in_array($classId, array_map('intval', array_column($studentService->getAllClasses(), 'id')), true)) {
+            $_SESSION['flash_error'] = 'Vui lòng chọn lớp hành chính có trong danh sách.';
+            header('Location: ?controller=student&action=index');
+            exit;
+        }
+
         if ($studentService->studentCodeExists($student_code, $id)) {
             echo '<script>alert("Mã sinh viên đã tồn tại!"); history.back();</script>';
             exit;
         }
 
-        $student = new Student($id, $student_code, $full_name, $email, $phone, $class_name, $date_of_birth, $gender);
+        $student = new Student($id, $student_code, $full_name, $email, $phone, $classId, $date_of_birth, $gender);
         $studentService->updateStudent($student);
 
         header('Location: ?controller=student&action=index');

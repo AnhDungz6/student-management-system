@@ -22,6 +22,7 @@ function expectDenied($code, callable $run) {
 }
 
 require_once APP_ROOT . '/app/services/SectionService.php';
+require_once APP_ROOT . '/app/services/AccountService.php';
 require_once APP_ROOT . '/app/services/StudentService.php';
 require_once APP_ROOT . '/app/services/SubjectService.php';
 set_error_handler(static function($level,$message,$file,$line) {
@@ -85,6 +86,7 @@ foreach ($cases as $name => $role) {
     }
     $_SERVER['REQUEST_METHOD']='GET';
     $pages=['Assignment','Home','Profile'];
+    if ($role==='admin') $pages[]='Audit';
     if ($role!=='student') $pages=array_merge($pages,['Grade','Student','Subject','Report']);
     $sectionService=new SectionService();
     $list=$sectionService->all();
@@ -112,7 +114,12 @@ foreach ($cases as $name => $role) {
             require_once APP_ROOT.'/app/controllers/ReportController.php';
             (new ReportController())->myGrades();
         }
-        checkResult(strlen(ob_get_clean())>200,"Empty page $pageName");
+        $html = ob_get_clean();
+        checkResult(strlen($html)>200,"Empty page $pageName");
+        if ($pageName==='Audit') {
+            checkResult(str_contains($html,'ID 1') && str_contains($html,'admin@studyhub.edu.vn')
+                && str_contains($html,'studyhub-seed'), 'Audit page missing actor or system events');
+        }
     }
     $_GET=[];
     $name=strstr($email,'@',true);
@@ -159,6 +166,44 @@ $studentSession = actorSession($auth,'an','student','test-pass123');
 $_SESSION=$studentSession;
 $ownClasses = new SectionService();
 checkResult($ownClasses->find($a) && !$ownClasses->find($b),'Student sees only enrolled section');
+$termId = (int) array_column($sections->registrationTerms(),'id','semester_code')['2030-1'];
+$reg = $sections->create('REG-A',3,'2030-1',1);
+$parallel = $sections->create('REG-B',3,'2030-1',2);
+expectDenied(50073,fn()=>$ownClasses->registerSelf($reg,false));
+expectDenied(229,fn()=>$ownClasses->setRegistration($termId,true));
+$sections->setRegistration($termId,true);
+$mineById = fn()=>array_column($ownClasses->catalog(),null,'id');
+checkResult($mineById()[$reg]['state']==='available','Missing registration catalog');
+expectDenied(50072,fn()=>$ownClasses->changeRoster($reg,2,false));
+expectDenied(50062,fn()=>$ownClasses->registerSelf($b,true));
+$ownClasses->registerSelf($reg,false);
+checkResult($mineById()[$reg]['state']==='joined' && $ownClasses->find($reg),'Registration not visible');
+expectDenied(50063,fn()=>$ownClasses->registerSelf($parallel,false));
+expectDenied(50064,fn()=>$sections->changeRoster($reg,2,false));
+$_GET=['action'=>'registration'];
+ob_start();
+(new AssignmentController())->index();
+$screen=ob_get_clean();
+checkResult(str_contains($screen,'Hủy đăng ký') && str_contains($screen,'REG-A'),'Registration page');
+$_GET=[];
+$ownClasses->registerSelf($reg,true);
+checkResult(!$ownClasses->find($reg),'Withdrawal failed');
+$ownClasses->registerSelf($reg,false);
+$sections->setRegistration($termId,false);
+expectDenied(50073,fn()=>$ownClasses->registerSelf($reg,true));
+checkResult(!$ownClasses->catalog(),'Closed registration catalog');
+$sections->changeRoster($reg,1,true);
+$currentTerm = (int) array_column($sections->registrationTerms(),'id','semester_code')['2025-1'];
+$sections->setRegistration($currentTerm,true);
+$graded = array_values(array_filter($ownClasses->catalog(),fn($r)=>$r['state']==='graded'));
+checkResult(count($graded)>0,'Expected a graded enrollment for An');
+expectDenied(50061,fn()=>$ownClasses->registerSelf((int)$graded[0]['id'],true));
+$sections->setRegistration($currentTerm,false);
+$past = array_values(array_filter($ownClasses->all(),fn($r)=>$r['semester']==='2024-1'));
+checkResult(count($past)>0,'Expected a locked term for An');
+expectDenied(50051,fn()=>$ownClasses->registerSelf((int)$past[0]['id'],true));
+echo "PASS student cannot withdraw a graded or locked enrollment\n";
+echo "PASS student registration, withdrawal, identity, capacity, duplicate, registration window\n";
 $auth->closeSession($studentSession['db_token']);
 
 $_SESSION = $minh;
@@ -182,6 +227,25 @@ $_SESSION=$office;
 expectDenied(50061,fn()=>$sections->changeRoster($a,1,true));
 $adminConn=(new DbConnection())->getConnection();
 $adminConn->exec("EXEC dbo.sp_tx_transfer_student_class 1,2,'test'");
+$studentService = new StudentService();
+checkResult($studentService->getStudentById(1)->getClassCode()==='CNTT02','Transfer class lookup');
+$event = $adminConn->query("SELECT TOP 1 old_value,new_value FROM dbo.audit_logs
+    WHERE action='TRANSFER_CLASS' AND record_id=1 ORDER BY id DESC")->fetch(PDO::FETCH_ASSOC);
+checkResult($event['old_value']==='class=CNTT01' && $event['new_value']==='class=CNTT02','Transfer class audit');
+checkResult((int)$adminConn->query("SELECT COUNT(*) FROM sys.columns
+    WHERE object_id=OBJECT_ID('dbo.students') AND name='class_name'")->fetchColumn()===0,'Redundant class_name');
+$studentService->addStudent(new Student(null,'TEST-CLASS-ID','Test Class',null,null,1,null,'Nam'));
+$newId=(int)$adminConn->query("SELECT id FROM dbo.students WHERE student_code='TEST-CLASS-ID'")->fetchColumn();
+checkResult($studentService->getStudentById($newId)->getClassCode()==='CNTT01','Student creation');
+$studentService->updateStudent(new Student($newId,'TEST-CLASS-ID','Test Class',null,null,2,null,'Nam'));
+checkResult($studentService->getStudentById($newId)->getClassCode()==='CNTT02','Student editing');
+$adminConn->exec("UPDATE dbo.classes SET class_code='RENAMED-CLASS' WHERE id=2");
+checkResult($studentService->getStudentById($newId)->getClassCode()==='RENAMED-CLASS','Class rename in profile');
+checkResult((new GradeService())->getStudentByCode('TEST-CLASS-ID')['student_class']==='RENAMED-CLASS','Class rename in grades');
+checkResult($studentService->searchStudents('TEST-CLASS-ID')[0]['class_code']==='RENAMED-CLASS','Class rename in search');
+$adminConn->exec("UPDATE dbo.classes SET class_code='CNTT02' WHERE id=2");
+$studentService->deleteStudent($newId);
+echo "PASS normalized student class, creation, editing, transfer audit and class rename\n";
 $_SESSION=$minh;
 $verify();
 $_SESSION=$hai;
@@ -195,5 +259,15 @@ checkResult(!$mine->find($a) && !$mine->roster($a),'Stale assignment still visib
 expectDenied(50012,fn()=>$g->upsertGrade(1,2,'2030-1',5,'teacher',$tid,$a));
 $_SESSION=$office;
 $adminConn->exec("EXEC dbo.sp_tx_transfer_student_class 1,1,'test'");
+// The actor comes from the session, even if a caller supplies another email.
+(new AccountService())->createUser('Audit test', 'actor-test@example.test', 'test-pass123', 'teacher',
+    ['teacher_code'=>'GV-AUDIT'], $minh['user_email']);
+foreach (['CREATE_TEACHER_ACCOUNT'=>$office, 'TRANSFER_CLASS'=>$office, 'ENROLL'=>$office,
+          'UPDATE_GRADE'=>$minh, 'BATCH_IMPORT'=>$minh, 'CHANGE_PASSWORD'=>$studentSession] as $action=>$actor) {
+    $log = $adminConn->query("SELECT TOP (1) * FROM dbo.v_audit_log_report
+        WHERE action='$action' AND user_id=".(int)$actor['user_id']." ORDER BY id DESC")->fetch(PDO::FETCH_ASSOC);
+    checkResult($log && $log['changed_by']===$actor['user_email'], "Wrong audit identity: $action");
+}
+echo "PASS audit actor IDs from authenticated sessions\n";
 foreach ([$office,$minh,$hai] as $session) $auth->closeSession($session['db_token']);
 echo "PASS section isolation, enrollment, capacity, mixed roster, rollback, transfer, revocation\n";

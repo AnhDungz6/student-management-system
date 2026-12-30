@@ -269,7 +269,8 @@
             <div class="modal-body">
                 <?php foreach ($semesters as $term): ?>
                     <div class="d-flex justify-content-between border-bottom py-2">
-                        <strong><?= htmlspecialchars($term) ?></strong>
+                        <?php [$year, $number] = explode('-', $term); ?>
+                        <span><?= $number === '3' ? 'Học kỳ hè' : 'Học kỳ ' . (int)$number ?> · <?= (int)$year ?>–<?= (int)$year + 1 ?></span>
                         <?php if (in_array($term, $openSemesters, true)): ?>
                             <span class="text-success">Đang mở</span>
                         <?php else: ?>
@@ -277,8 +278,19 @@
                         <?php endif; ?>
                     </div>
                 <?php endforeach; ?>
-                <label class="form-label fw-semibold mt-4" for="newTerm">Mã học kỳ mới</label>
-                <input class="form-control" id="newTerm" name="semester_code" placeholder="Ví dụ 2025-2" pattern="[0-9]{4}-[1-9]" required>
+                <div class="row g-2 mt-3">
+                    <label class="col">Năm bắt đầu
+                        <input class="form-control" type="number" min="1000" max="9998" name="academic_year" placeholder="Ví dụ 2025" required>
+                    </label>
+                    <label class="col">Học kỳ
+                        <select class="form-select" name="term_no" required>
+                            <option value="1">Học kỳ 1</option>
+                            <option value="2">Học kỳ 2</option>
+                            <option value="3">Học kỳ hè</option>
+                        </select>
+                    </label>
+                </div>
+                <small class="text-secondary">Ví dụ, nhập 2025 cho năm học 2025–2026.</small>
                 <div class="row g-2 mt-1">
                     <label class="col">Bắt đầu<input type="date" name="start_date" class="form-control"></label>
                     <label class="col">Kết thúc<input type="date" name="end_date" class="form-control"></label>

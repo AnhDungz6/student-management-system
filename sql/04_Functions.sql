@@ -21,10 +21,10 @@ GO
 -- Chỉ công bố lớp học phần thuộc phiên đăng nhập hiện tại.
 CREATE OR ALTER VIEW dbo.v_sections AS
 SELECT h.id,h.section_code,h.section_code AS class_code,m.name AS class_name,h.capacity AS max_students,
-       h.semester,h.subject_id,m.code AS subject_code,m.name AS subject_name,
+       k.semester_code AS semester,k.id AS semester_id,k.academic_year_id,k.term_no,h.subject_id,m.code AS subject_code,m.name AS subject_name,
        h.capacity, k.status, (SELECT COUNT(*) FROM dbo.enrollments e WHERE e.section_id=h.id) AS current_students
 FROM dbo.course_sections h JOIN dbo.subjects m ON m.id=h.subject_id
-JOIN dbo.semesters k ON k.semester_code=h.semester
+JOIN dbo.semesters k ON k.id=h.semester_id
 WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
     SELECT 1 FROM dbo.fn_session_user() a WHERE
     (a.role='teacher' AND EXISTS(SELECT 1 FROM dbo.teaching_assignments t WHERE t.section_id=h.id AND t.teacher_id=a.teacher_id))
@@ -33,13 +33,14 @@ WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
 );
 GO
 CREATE OR ALTER VIEW dbo.v_section_assignments AS
-SELECT t.id,t.teacher_id,t.section_id,t.subject_id,t.semester
-FROM dbo.teaching_assignments t
+SELECT t.id,t.teacher_id,t.section_id,h.subject_id,k.semester_code AS semester
+FROM dbo.teaching_assignments t JOIN dbo.course_sections h ON h.id=t.section_id
+JOIN dbo.semesters k ON k.id=h.semester_id
 WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS(
     SELECT 1 FROM dbo.fn_session_user() a WHERE a.role='teacher' AND a.teacher_id=t.teacher_id);
 GO
 CREATE OR ALTER VIEW dbo.v_roster AS
-SELECT e.section_id,e.subject_id,e.semester,e.student_id,h.section_code,s.student_code,s.full_name,s.class_id,c.class_code
+SELECT e.id AS enrollment_id,e.section_id,h.subject_id,h.semester,e.student_id,h.section_code,s.student_code,s.full_name,s.class_id,c.class_code
 FROM dbo.enrollments e JOIN dbo.students s ON s.id=e.student_id
 JOIN dbo.v_sections h ON h.id=e.section_id LEFT JOIN dbo.classes c ON c.id=s.class_id
 WHERE USER_NAME() IN ('dbo','user_admin','user_teacher') OR EXISTS (
@@ -52,8 +53,9 @@ WHERE USER_NAME() IN ('dbo','user_admin') OR EXISTS (
     OR EXISTS (SELECT 1 FROM dbo.v_roster r WHERE r.student_id=s.id);
 GO
 CREATE OR ALTER VIEW dbo.v_visible_grades AS
-SELECT g.*,r.section_id,r.section_code FROM dbo.grades g JOIN dbo.v_roster r
-ON r.student_id=g.student_id AND r.subject_id=g.subject_id AND r.semester=g.semester;
+SELECT g.id,g.enrollment_id,r.student_id,r.subject_id,r.semester,g.score,g.status,g.updated_at,
+       r.section_id,r.section_code
+FROM dbo.grades g JOIN dbo.v_roster r ON r.enrollment_id=g.enrollment_id;
 GO
 
 -- [TV1 - Function 1] Đếm số sinh viên hiện tại trong một lớp
@@ -141,12 +143,14 @@ AS
 BEGIN
     IF EXISTS (
         SELECT 1
-        FROM dbo.teaching_assignments WITH(HOLDLOCK)
+        FROM dbo.teaching_assignments t WITH(HOLDLOCK)
+        JOIN dbo.course_sections h WITH(HOLDLOCK) ON h.id=t.section_id
+        JOIN dbo.semesters k ON k.id=h.semester_id
         WHERE teacher_id = @p_teacher_id
           AND (USER_NAME() IN ('dbo','user_admin') OR EXISTS(SELECT 1 FROM dbo.fn_session_user() a WHERE a.teacher_id=@p_teacher_id AND a.role='teacher'))
           AND subject_id = @p_subject_id
           AND section_id   = @p_section_id
-          AND semester = @p_semester
+          AND k.semester_code = @p_semester
     )
         RETURN 1;
 

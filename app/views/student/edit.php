@@ -213,17 +213,18 @@
 
                         <!-- Lop -->
                         <div class="mb-3">
-                            <label for="class_name" class="form-label-custom">
+                            <label for="class_id" class="form-label-custom">
                                 Lớp <span class="text-danger">*</span>
                             </label>
 
-                            <input type="text"
-                                class="form-control-custom"
-                                id="class_name"
-                                name="class_name"
-                                value="<?= htmlspecialchars($student->getClassName() ?? '') ?>"
-                                maxlength="50"
-                                required>
+                            <select class="form-control-custom" id="class_id" name="class_id" required>
+                                <option value="">Chọn lớp hành chính</option>
+                                <?php foreach ($classes as $c): ?>
+                                    <option value="<?= (int)$c['id'] ?>" <?= (int)$student->getClassId() === (int)$c['id'] ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($c['class_code'] . ' — ' . $c['class_name']) ?>
+                                    </option>
+                                <?php endforeach ?>
+                            </select>
                         </div>
 
 

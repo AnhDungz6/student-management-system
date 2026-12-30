@@ -78,7 +78,7 @@ if ($controller === 'assignment' || ($controller === 'class' && $role === 'teach
     require_once APP_ROOT . '/app/controllers/AssignmentController.php';
     $sections = new AssignmentController();
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        if ($role !== 'admin') denyAccess();
+        if ($role !== 'admin' && !($role === 'student' && in_array($action,['register','cancel'],true))) denyAccess();
         $sections->change($action);
     } else {
         $sections->index();

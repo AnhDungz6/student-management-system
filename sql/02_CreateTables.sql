@@ -1,6 +1,6 @@
 -- ============================================================================
 -- 02_CreateTables.sql
--- Thiết kế 10 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
+-- Thiết kế 13 bảng chuẩn hóa (idempotent: chỉ tạo nếu bảng chưa tồn tại)
 -- ============================================================================
 USE StudyHub_HQTCSDL;
 GO
@@ -74,7 +74,6 @@ BEGIN
         email         NVARCHAR(100)     NULL,
         phone         VARCHAR(20)       NULL,
         class_id      INT               NULL,
-        class_name    NVARCHAR(50)      NULL,
         date_of_birth DATE              NULL,
         gender        NVARCHAR(10)      NULL,
         CONSTRAINT fk_students_users
@@ -82,6 +81,22 @@ BEGIN
         CONSTRAINT fk_students_classes
             FOREIGN KEY (class_id) REFERENCES dbo.classes(id) ON DELETE SET NULL
     );
+END
+GO
+
+-- Cột cũ có thể chứa mã hoặc tên lớp nhập tay. Dừng nếu chưa đối chiếu được với lớp thật.
+IF COL_LENGTH(N'dbo.students', N'class_name') IS NOT NULL
+BEGIN
+    EXEC sys.sp_executesql N'
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.students s WITH (TABLOCKX, HOLDLOCK)
+            LEFT JOIN dbo.classes c WITH (HOLDLOCK) ON c.id = s.class_id
+            WHERE LEN(LTRIM(RTRIM(s.class_name))) > 0
+              AND (c.id IS NULL OR LTRIM(RTRIM(s.class_name)) NOT IN (c.class_code, c.class_name))
+        )
+            THROW 51009, N''Hãy đối chiếu class_id với dữ liệu lớp cũ trong students trước khi nâng cấp.'', 1;
+        ALTER TABLE dbo.students DROP COLUMN class_name;';
 END
 GO
 
@@ -104,47 +119,80 @@ BEGIN
 END
 GO
 
--- 6. Bảng teaching_assignments
-IF OBJECT_ID(N'dbo.teaching_assignments', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.teaching_assignments (
-        id         INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        teacher_id INT               NOT NULL,
-        subject_id INT               NOT NULL,
-        class_id   INT               NOT NULL,
-        semester   VARCHAR(20)       NOT NULL CONSTRAINT df_ta_semester DEFAULT '2025-1',
-        CONSTRAINT uq_teaching_assignment UNIQUE (teacher_id, subject_id, class_id, semester),
-        CONSTRAINT fk_ta_teacher FOREIGN KEY (teacher_id) REFERENCES dbo.teachers(id) ON DELETE CASCADE,
-        CONSTRAINT fk_ta_subject FOREIGN KEY (subject_id) REFERENCES dbo.subjects(id) ON DELETE CASCADE,
-        CONSTRAINT fk_ta_class   FOREIGN KEY (class_id)   REFERENCES dbo.classes(id)  ON DELETE CASCADE
+-- Khóa năm học là năm bắt đầu. Mã hiển thị không thể lệch khỏi năm và kỳ.
+IF OBJECT_ID('dbo.academic_years','U') IS NULL
+    CREATE TABLE dbo.academic_years (
+        id INT PRIMARY KEY CHECK(id BETWEEN 1000 AND 9998),
+        year_code AS CONVERT(VARCHAR(9),CONCAT(id,'-',id+1)) PERSISTED UNIQUE,
+        start_date DATE NULL,
+        end_date DATE NULL,
+        CHECK(end_date >= start_date)
     );
-END
+GO
+IF OBJECT_ID(N'dbo.semesters', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.semesters (
+        id INT IDENTITY PRIMARY KEY,
+        academic_year_id INT NOT NULL REFERENCES dbo.academic_years(id),
+        term_no TINYINT NOT NULL CHECK(term_no BETWEEN 1 AND 3),
+        CONSTRAINT uq_year_term UNIQUE(academic_year_id,term_no),
+        semester_code AS CONVERT(VARCHAR(20), CONCAT(academic_year_id,'-',term_no)) PERSISTED UNIQUE,
+        semester_name NVARCHAR(100) NOT NULL,
+        start_date DATE NULL,
+        end_date DATE NULL,
+        status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open','locked')),
+        locked_at DATETIME2 NULL,
+        locked_by NVARCHAR(100) NULL,
+        CHECK (end_date >= start_date)
+    );
+END;
 GO
 
--- 7. Bảng grades
-IF OBJECT_ID(N'dbo.grades', N'U') IS NULL
+-- Mở kỳ để quản lý điểm không đồng nghĩa với cho phép tự đăng ký.
+IF COL_LENGTH('dbo.semesters','registration_open') IS NULL
+    ALTER TABLE dbo.semesters ADD registration_open BIT NOT NULL CONSTRAINT df_registration_open DEFAULT 0 WITH VALUES;
+GO
+IF OBJECT_ID('dbo.ck_registration_open','C') IS NULL
+    ALTER TABLE dbo.semesters ADD CONSTRAINT ck_registration_open CHECK(status='open' OR registration_open=0);
+GO
+
+-- Các bản cũ chuyển đổi tại 03b, sau khi đã kiểm tra dữ liệu.
+IF OBJECT_ID('dbo.teaching_assignments','U') IS NULL AND OBJECT_ID('dbo.course_sections','U') IS NULL
 BEGIN
+    CREATE TABLE dbo.course_sections (
+        id INT IDENTITY PRIMARY KEY,
+        section_code VARCHAR(60) NOT NULL UNIQUE,
+        subject_id INT NOT NULL REFERENCES dbo.subjects(id),
+        semester_id INT NOT NULL REFERENCES dbo.semesters(id),
+        capacity INT NOT NULL CHECK(capacity>0)
+    );
+    CREATE INDEX ix_section_term ON dbo.course_sections(semester_id,subject_id);
+    CREATE TABLE dbo.teaching_assignments (
+        id INT IDENTITY PRIMARY KEY,
+        teacher_id INT NOT NULL REFERENCES dbo.teachers(id) ON DELETE CASCADE,
+        section_id INT NOT NULL REFERENCES dbo.course_sections(id),
+        CONSTRAINT uq_section_teacher UNIQUE(section_id,teacher_id)
+    );
+    CREATE TABLE dbo.enrollments (
+        id INT IDENTITY PRIMARY KEY,
+        section_id INT NOT NULL REFERENCES dbo.course_sections(id),
+        student_id INT NOT NULL REFERENCES dbo.students(id),
+        CONSTRAINT uq_section_student UNIQUE(section_id,student_id)
+    );
+    CREATE INDEX ix_enrollment_student ON dbo.enrollments(student_id,section_id);
     CREATE TABLE dbo.grades (
         id         INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
-        student_id INT               NOT NULL,
-        subject_id INT               NOT NULL,
-        semester   VARCHAR(20)       NOT NULL CONSTRAINT df_grades_semester DEFAULT '2025-1',
+        enrollment_id INT NOT NULL CONSTRAINT uq_grade_enrollment UNIQUE,
         score      DECIMAL(4,2)      NOT NULL CONSTRAINT chk_grades_score CHECK (score >= 0 AND score <= 10),
         status     VARCHAR(20)       NOT NULL CONSTRAINT df_grades_status DEFAULT 'open'
                    CONSTRAINT chk_grades_status CHECK (status IN ('open', 'locked')),
         updated_at DATETIME2(0)      NOT NULL CONSTRAINT df_grades_updated_at DEFAULT SYSDATETIME(),
-        CONSTRAINT uq_grades_student_subject_sem UNIQUE (student_id, subject_id, semester),
-        CONSTRAINT fk_grades_students FOREIGN KEY (student_id) REFERENCES dbo.students(id) ON DELETE CASCADE,
-        CONSTRAINT fk_grades_subjects FOREIGN KEY (subject_id) REFERENCES dbo.subjects(id) ON DELETE CASCADE
+        CONSTRAINT fk_grades_enrollment FOREIGN KEY(enrollment_id) REFERENCES dbo.enrollments(id)
     );
 END
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_grades_semester_status' AND object_id = OBJECT_ID(N'dbo.grades'))
-    CREATE INDEX idx_grades_semester_status ON dbo.grades(semester, status);
-GO
-
--- 8. Bảng audit_logs
+-- Bảng audit_logs
 IF OBJECT_ID(N'dbo.audit_logs', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.audit_logs (
@@ -154,48 +202,31 @@ BEGIN
         record_id  INT               NULL,
         old_value  NVARCHAR(MAX)     NULL,
         new_value  NVARCHAR(MAX)     NULL,
+        user_id    INT NULL CONSTRAINT fk_audit_logs_user REFERENCES dbo.users(id) ON DELETE SET NULL,
         changed_by NVARCHAR(100)     NOT NULL CONSTRAINT df_audit_changed_by DEFAULT N'system',
         changed_at DATETIME2(0)      NOT NULL CONSTRAINT df_audit_changed_at DEFAULT SYSDATETIME()
     );
 END
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_audit_logs_table_time' AND object_id = OBJECT_ID(N'dbo.audit_logs'))
-    CREATE INDEX idx_audit_logs_table_time ON dbo.audit_logs(table_name, changed_at DESC);
-GO
-
--- Danh mục học kỳ. Khi nâng cấp, suy ra trạng thái từ các điểm hiện có.
-IF OBJECT_ID(N'dbo.semesters', N'U') IS NULL
+-- Chỉ đối chiếu email một lần khi thêm cột. Không gắn lại nhật ký sau khi xóa tài khoản.
+IF COL_LENGTH(N'dbo.audit_logs', N'user_id') IS NULL
 BEGIN
-    CREATE TABLE dbo.semesters (
-        id INT IDENTITY PRIMARY KEY,
-        semester_code VARCHAR(20) NOT NULL UNIQUE,
-        semester_name NVARCHAR(100) NOT NULL,
-        start_date DATE NULL,
-        end_date DATE NULL,
-        status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open','locked')),
-        locked_at DATETIME2 NULL,
-        locked_by NVARCHAR(100) NULL,
-        CHECK (end_date >= start_date),
-        CHECK (LEN(TRIM(semester_code)) > 0)
-    );
+    ALTER TABLE dbo.audit_logs ADD user_id INT NULL;
+    EXEC sys.sp_executesql N'
+        UPDATE a SET user_id=u.id
+        FROM dbo.audit_logs a JOIN dbo.users u ON u.email=a.changed_by
+        WHERE u.created_at<=a.changed_at AND a.changed_by NOT IN (N''system'',N''studyhub-seed'');';
 END;
 GO
-;WITH codes AS (
-    SELECT semester FROM dbo.grades UNION SELECT semester FROM dbo.teaching_assignments
-    UNION SELECT '2024-1' UNION SELECT '2024-2' UNION SELECT '2025-1'
-)
-INSERT dbo.semesters(semester_code, semester_name, status)
-SELECT c.semester, CONCAT(N'Học kỳ ', c.semester),
-       CASE WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester AND status='open') THEN 'open'
-            WHEN EXISTS (SELECT 1 FROM dbo.grades WHERE semester=c.semester) OR c.semester IN ('2024-1','2024-2')
-            THEN 'locked' ELSE 'open' END
-FROM codes c WHERE NOT EXISTS (SELECT 1 FROM dbo.semesters WHERE semester_code=c.semester);
+IF OBJECT_ID(N'dbo.fk_audit_logs_user', N'F') IS NULL
+    ALTER TABLE dbo.audit_logs WITH CHECK ADD CONSTRAINT fk_audit_logs_user
+        FOREIGN KEY(user_id) REFERENCES dbo.users(id) ON DELETE SET NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'ix_audit_logs_user' AND object_id=OBJECT_ID(N'dbo.audit_logs'))
+    CREATE INDEX ix_audit_logs_user ON dbo.audit_logs(user_id,changed_at DESC);
 GO
-IF OBJECT_ID(N'dbo.fk_grades_semester', N'F') IS NULL
-    ALTER TABLE dbo.grades ADD CONSTRAINT fk_grades_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
-IF OBJECT_ID(N'dbo.fk_ta_semester', N'F') IS NULL
-    ALTER TABLE dbo.teaching_assignments ADD CONSTRAINT fk_ta_semester FOREIGN KEY (semester) REFERENCES dbo.semesters(semester_code);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'idx_audit_logs_table_time' AND object_id = OBJECT_ID(N'dbo.audit_logs'))
+    CREATE INDEX idx_audit_logs_table_time ON dbo.audit_logs(table_name, changed_at DESC);
 GO
 
 -- Chỉ lưu giá trị băm của mã phiên ngẫu nhiên do ứng dụng cấp sau đăng nhập.
